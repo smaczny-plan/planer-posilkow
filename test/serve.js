@@ -1,0 +1,3 @@
+const http = require('http'), fs = require('fs'), path = require('path'), root = path.join(__dirname, '../app');
+const T = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
+http.createServer((q, r) => { const f = path.join(root, path.normalize(decodeURIComponent(q.url.split('?')[0])).replace(/[\\/]$/, '/index.html')); if (!f.startsWith(root) || !fs.existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'content-type': (T[path.extname(f)] || 'text/plain') + '; charset=utf-8', 'cache-control': 'no-store' }); fs.createReadStream(f).pipe(r); }).listen(4173, '127.0.0.1');

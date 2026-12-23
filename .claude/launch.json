@@ -1,0 +1,1 @@
+{"version":"0.0.1","configurations":[{"name":"planer","runtimeExecutable":"node","runtimeArgs":["test/serve.js"],"port":4173}]}
