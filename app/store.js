@@ -5,7 +5,7 @@
   const data = maps(), server = maps();
   // Zmiany czekające na zapis: "kolekcja/id" -> {c, id, v (null = usuń), base (stan przed zmianą), ts, late, bad}
   const pending = new Map(), busy = new Set();
-  const LOCAL = location.protocol === 'file:' || ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+  const LOCAL = location.protocol === 'file:' || ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname) || location.hostname.endsWith('.github.io');
   const KEY = 'planer-posilkow', PKEY = KEY + '-czeka', MYKEY = PKEY + '-' + Math.random().toString(36).slice(2, 10); // każda karta ma własną kolejkę
   const FATAL = ['invalid_argument', 'quota_exceeded', 'revoked', 'not_granted', 'capability_disabled', 'capability_removed', 'transform_error'];
   let db = null, tries = 0, timer = 0, localFail = false;
