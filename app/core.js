@@ -147,7 +147,7 @@
         .sort((x, y) => (x.exp || '9999').localeCompare(y.exp || '9999') || x.place.localeCompare(y.place) || x.at - y.at); // najpierw to, co trzeba szybciej zużyć
       const cut = (x, d) => st.some(s => d >= s.day && batchTime(x.b) < s.cut);
       for (const c of cells) {
-        c.stk = 0;
+        c.stk = 0; c.gone = 0;
         c.need = c.home ? 0 : c.n?.need || 0; c.odd = c.home ? {} : c.n?.odd || {};
         c.parts = c.parts.map(x => (!p || x.dim === dim ? x : { ...x, dim, other: true, have: bare(p) || p.byWeight ? c.need : packsFor(p, c.need) * packBase(p), alloc: 0, spare: 0 })); // produkt zmienił jednostkę
         c.have = c.parts.reduce((n, x) => n + x.have, 0);
@@ -167,7 +167,7 @@
           if (!c.home) { c.stk += q; c.lack -= q; }
         }
         // Dzień sprzed wpisania zapasu już minął, więc nie ma po co na niego dokupować.
-        if (c.lack > 0 && st.some(s => s.day > c.d)) { c.stk += c.lack; c.lack = 0; }
+        if (c.lack > 0 && st.some(s => s.day > c.d)) { c.gone = c.lack; c.lack = 0; }
         if (c.lack <= EPS * Math.max(1, c.need)) c.lack = 0;
         c.oddLeft = Object.keys(c.odd).length > 0 && !any && !c.parts.some(x => x.odd);
       }
@@ -184,13 +184,14 @@
       for (const c of v) for (const [k, q] of Object.entries(c.odd)) odd[k] = (odd[k] || 0) + q;
       const planned = v.filter(c => c.n), it = {
         kind: 'plan', id: pid, p, dim, name: p?.name || last?.n?.name || last?.s?.name || 'Usunięty produkt', dept: p?.dept || last?.s?.dept || 'Inne',
-        need: sum('need'), odd, have: sum('have'), short: sum('lack'), stock: sum('stk'), places: PLACES.filter(x => st.some(s => s.place === x.id && s.uses.some(u => inView(u.d)))).map(x => x.where), before: v.some(c => c.stk > 0) && !st.some(s => s.uses.some(u => inView(u.d))), inPlan: planned.length > 0, home: planned.length > 0 && planned.every(c => c.home) && !v.some(c => c.have > 0), someHome: planned.some(c => c.home),
+        need: Math.max(0, sum('need') - sum('gone')), odd, have: sum('have'), short: sum('lack'), stock: sum('stk'), places: PLACES.filter(x => st.some(s => s.place === x.id && s.uses.some(u => inView(u.d)))).map(x => x.where), before: v.some(c => c.gone > 0) && !v.some(c => c.stk > 0), inPlan: planned.length > 0, home: planned.length > 0 && planned.every(c => c.home) && !v.some(c => c.have > 0), someHome: planned.some(c => c.home),
         cost: null, boughtCost: 0, leftCost: 0, reason: null, cells: v
       };
       const hasOdd = Object.keys(odd).length > 0;
       it.bought = !it.home && it.short === 0 && !v.some(c => c.oddLeft);
-      it.partial = !it.bought && it.need - it.short - it.stock > EPS;
-      it.inStock = it.bought && !it.have && it.stock > EPS; // wszystko jest w lodówce albo zamrażarce, nic nie trzeba kupować
+      it.partial = !it.bought && (it.have > EPS || it.need - it.short - it.stock > EPS);
+      const odd1 = v.find(c => c.oddLeft); it.oddStock = odd1 ? st.filter(s => usable(s, odd1.d)).reduce((n, s) => n + s.left, 0) : 0; // masz to, ale w innej jednostce niż w posiłku
+      it.inStock = it.bought && !it.have && (it.stock > EPS || it.before); // wszystko jest w lodówce albo zamrażarce, nic nie trzeba kupować
       if (it.inStock) it.bought = false;
       it.elsewhere = it.bought && !it.have && it.need > 0; // kupione razem z zakupami na inny dzień
       // Reszta z wcześniejszych tygodni nie liczy się sama (mogła się zepsuć albo skończyć), ale o niej przypominamy.
@@ -249,42 +250,50 @@
   function openPurchase(pid, today, D) {
     const last = lastPlanned(D.days), r = allocate(today, last > today ? last : today, D).get(pid);
     if (!r?.p) return 0;
-    const x = r.cells.filter(c => c.d >= today && !c.home).reduce((n, c) => n + c.need - c.lack - c.stk, 0) + r.pools.filter(x => !x.other && x.left > EPS && sunday(x.to) >= today && !r.cut(x, today)).reduce((n, x) => n + x.left, 0);
+    const x = r.cells.filter(c => c.d >= today && !c.home).reduce((n, c) => n + c.need - c.lack - c.stk - c.gone, 0) + r.pools.filter(x => !x.other && x.left > EPS && sunday(x.to) >= today && !r.cut(x, today)).reduce((n, x) => n + x.left, 0);
     return x > EPS ? x : 0;
   }
   // Doradca na wybrany dzień. Liczy tylko to, czego nie zabierają posiłki już zaplanowane.
   // Koszt to różnica na liście zakupów na ten tydzień, więc obie kwoty zawsze się zgadzają.
-  // Zwraca funkcję (propozycja, porcje) -> { used: co zużyje z zapasów, missing: co trzeba dokupić, listed: co i tak jest już na liście, cost, partial, all, score }.
+  // Zwraca funkcję (propozycja, porcje) -> { used: co zużyje z zapasów, missing: co trzeba dokupić, listed: co i tak jest już na liście, later: czego zabraknie później, unsure: co masz w innej jednostce, cost, partial, all, score }.
   function advisor(date, today, D) {
     const last = lastPlanned(D.days), all = allocate(today, last > date ? last : date, D);
     const week = new Map(shopList(monday(date), sunday(date), D).items.filter(i => i.kind === 'plan').map(i => [i.id, i]));
     return (r, servings) => {
-      const need = new Map(), used = [], missing = [], listed = []; let cost = 0, partial = false, score = 0, ok = 0;
+      const need = new Map(), used = [], missing = [], listed = [], later = [], unsure = [], end = sunday(date); let cost = 0, partial = false, score = 0, ok = 0;
       for (const i of r.ingredients) {
         const p = D.products.get(i.pid), b = p ? toBase(p, (i.qty * servings) / r.servings, i.unit) : null, n = need.get(i.pid) || { p, b: 0, name: p?.name || i.name };
         if (b === null) n.odd = true; else n.b += b;
         need.set(i.pid, n);
       }
       for (const [pid, { p, b, name, odd }] of need) {
-        if (odd) { missing.push(name); partial = true; continue; }
         const a = all.get(pid); let left = b;
+        if (odd) {
+          const own = (a?.st || []).filter(s => usable(s, date)), q = own.reduce((n, s) => n + s.left, 0);
+          if (q > EPS) { unsure.push({ pid, name, q, dim: a.dim, exp: own[0].exp }); score += own[0].exp && span(today, own[0].exp) <= 3 ? 2 : 0.5; } else missing.push(name);
+          partial = true; continue;
+        }
         for (const s of a?.st || []) if (left > EPS && usable(s, date)) {
           const q = Math.min(s.left, left), away = s.exp ? span(date, s.exp) : 99, soon = s.exp ? span(today, s.exp) : 99; left -= q;
           used.push({ id: s.id, pid, name, q, dim: a.dim, exp: s.exp, place: s.place });
           // Najwięcej punktów dostaje to, co zaraz się zepsuje, potem lodówka, na końcu zamrażarka.
           score += (soon <= 1 || away <= 1 ? 5 : soon <= 3 ? 4 : soon <= 7 ? 2 : s.place === 'lodowka' ? 1 : 0.6) * (q / b);
         }
+        // Zapas zajęty dopiero w następnych tygodniach: ten posiłek go weźmie, a zabraknie go później.
+        for (const s of a?.st || []) if (left > EPS && date >= s.day && !s.end && (!s.exp || date <= s.exp)) for (const u of [...s.uses].reverse()) if (left > EPS && u.d > end) {
+          left -= Math.min(left, u.q); later.push({ name, d: u.d }); }
         if (left > EPS && a?.cells.find(c => c.d === date)?.home) left = 0; // zaznaczone „mam w domu”
         for (const x of a?.pools || []) if (left > EPS && !x.other && x.left > EPS && covers(x, date) && !a.cut(x, date)) left -= Math.min(left, x.left); // reszta z odhaczonych zakupów
         const it = week.get(pid), short = it?.short || 0, extra = left;
         const slack = Math.max(0, it ? it.leftBase - short : 0);
         if (left > EPS && slack > EPS) { if (left <= slack + EPS) listed.push(name); left -= Math.min(left, slack); } // reszta z opakowania, które i tak jest na liście
         if (left <= EPS * Math.max(1, b)) { ok++; continue; }
-        missing.push(name);
+        missing.push(used.some(u => u.pid === pid) ? `${name} (brakuje ${qty(left, dimOf(p))})` : name);
         if (p.price === null || bare(p)) partial = true; else cost += buyCost(p, short + extra) - buyCost(p, short);
       }
       cost = round2(cost); score += need.size ? 4 * (ok / need.size) : 0; score -= Math.min(3, cost / 10);
-      return { used, missing, listed, cost, partial, all: !missing.length && !listed.length, score };
+      if (later.length) score -= 1;
+      return { used, missing, listed, later, unsure, cost, partial, all: !missing.length && !listed.length && !unsure.length && !later.length, score };
     };
   }
 
@@ -335,7 +344,7 @@
     stock(x) {
       if (!x || !ID.test(x.pid) || !PLACES.some(p => p.id === x.place) || !UNITS[x.unit] || !isDate(x.day)) return null;
       const end = isDate(x.end) ? x.end : null, t = v => (pos(v) ? v : 0);
-      if (!pos(x.qty) && !(end && x.qty === 0)) return null;
+      if (!pos(x.qty) && x.qty !== 0) return null;
       return { pid: x.pid, place: x.place, qty: x.qty, unit: x.unit, exp: isDate(x.exp) ? x.exp : null, day: x.day, at: t(x.at), cut: t(x.cut), end, u: +x.u || 0 };
     },
     lists(x, id) {

@@ -176,7 +176,7 @@ t('doradca: pierwsze to, co się psuje, i to, co bez zakupów', () => {
 });
 t('doradca nie rozdaje tego, co zabrał inny posiłek, i liczy resztę opakowania', () => {
   const w = withStock(world({ r: rec([i('mleko', 800, 'ml')]), q: rec([i('mleko', 500, 'ml'), i('maka', 300, 'g')]), z: rec([i('maka', 300, 'g')]) }, { [D3]: [['r', 4], ['z', 4]] }), { s: { pid: 'mleko', qty: 1, unit: 'l' } });
-  const x = C.advisor(D0, D0, w)(w.recipes.get('q'), 4); a.ok(Math.abs(x.used[0].q - 200) < 1e-6); a.deepEqual(x.missing, ['mleko'].map(() => 'Mleko')); a.equal(x.cost, 4); a.deepEqual(x.listed, ["Mąka"]); a.equal(x.all, false); // mąka z opakowania, które i tak jest na liście
+  const x = C.advisor(D0, D0, w)(w.recipes.get('q'), 4); a.ok(Math.abs(x.used[0].q - 200) < 1e-6); a.deepEqual(x.missing.map(m => m.replace(/\u00a0/g, ' ')), ['Mleko (brakuje 300 ml)']); a.equal(x.cost, 4); a.deepEqual(x.listed, ["Mąka"]); a.equal(x.all, false); // mąka z opakowania, które i tak jest na liście
 });
 t('koszt z doradcy zgadza się z listą zakupów po dodaniu posiłku', () => {
   const rs = {}, pids = [['maka', 'g', 700], ['mleko', 'ml', 700], ['jaja', 'szt', 6], ['jab', 'g', 700]]; let seed = 7; const rnd = n => (seed = (seed * 48271) % 2147483647) % n;
@@ -194,10 +194,34 @@ t('koszt z doradcy zgadza się z listą zakupów po dodaniu posiłku', () => {
 t('kopia: zapasy wracają, stara kopia bez zapasów też się wczytuje', () => {
   const data = { products: {}, recipes: {}, days: {}, lists: {} }, mk = d => JSON.stringify({ app: 'planer-posilkow', version: 1, data: d });
   a.equal(C.readBackup(mk(data)).data.stock, undefined);
-  const b = C.readBackup(mk({ ...data, stock: { s: st({ pid: 'x', qty: 1, unit: 'l' }), zly: st({ pid: 'x', qty: 0, unit: 'l' }), z2: { pid: 'x', place: 'szafa', qty: 1, unit: 'l', day: D0 } } }));
+  const b = C.readBackup(mk({ ...data, stock: { s: st({ pid: 'x', qty: 1, unit: 'l' }), zly: st({ pid: 'x', qty: -1, unit: 'l' }), z2: { pid: 'x', place: 'szafa', qty: 1, unit: 'l', day: D0 } } }));
   a.equal(b.data.stock.size, 1); a.equal(b.skipped, 2);
 });
 t('na dni sprzed wpisania zapasu nie trzeba już dokupować', () => {
   const w = withStock(world({ r: rec([i('jaja', 2, 'szt')]) }, { [D0]: [['r', 4]], [D3]: [['r', 4]] }), { s: { pid: 'jaja', qty: 6, unit: 'szt', day: D3 } });
   const x = one(w, 'jaja', D0, SUN); a.equal(x.inStock, true); a.equal(x.leftCost, 0); a.equal(C.stockState(D3, w)[0].free, 4); a.equal(one(w, 'jaja', D0).before, true);
+});
+t('koszt z doradcy zgadza się z listą także przy planie na dwa tygodnie i datach „zużyj do”', () => {
+  const rs = {}, pids = [['maka', 'g', 700], ['mleko', 'ml', 700], ['jaja', 'szt', 6], ['jab', 'g', 700]]; let seed = 11, bad = 0, later = 0; const rnd = n => (seed = (seed * 48271) % 2147483647) % n;
+  for (let k = 0; k < 1500; k++) {
+    for (let n = 0; n < 4; n++) rs['r' + n] = rec(pids.filter(() => rnd(3)).map(([p, u, m]) => i(p, 1 + rnd(m), u)));
+    const two = C.range(D0, C.addDays(D0, 13)), w = world(rs, Object.fromEntries(two.filter(() => rnd(2)).map(d => [d, [['r' + rnd(3), 4]]])));
+    withStock(w, Object.fromEntries(pids.filter(() => rnd(2)).map(([p, u, m]) => [p, { pid: p, qty: 1 + rnd(m * 5), unit: u, exp: rnd(3) ? null : two[rnd(14)] }])));
+    const d = two[rnd(7)], x = C.advisor(d, D0, w)(w.recipes.get('r3'), 4), before = w.see(D0, SUN).totals.left; if (x.later.length) later++;
+    w.days.set(d, { meals: [...(w.days.get(d)?.meals || []), { rid: 'r3', servings: 4 }] });
+    if (Math.abs(w.see(D0, SUN).totals.left - before - x.cost) > 0.02) bad++;
+  }
+  a.equal(bad, 0); a.ok(later > 50);
+});
+t('lista podaje tylko to, co naprawdę jest w lodówce', () => {
+  const w = withStock(world({ r: rec([i('jaja', 5, 'szt')]), q: rec([i('jaja', 8, 'szt')]) }, { [D0]: [['r', 4]], '2026-12-25': [['q', 4]] }), { s: { pid: 'jaja', qty: 6, unit: 'szt', day: D3 } });
+  const x = one(w, 'jaja', D0, SUN); a.equal(x.need, 8); a.equal(x.stock, 6); a.equal(x.short, 2); a.equal(x.partial, false);
+});
+t('zapas w innej jednostce: doradca i lista o nim mówią', () => {
+  const w = withStock(world({ r: rec([i('jab', 3, 'szt')]) }, { [D0]: [['r', 4]] }), { s: { pid: 'jab', qty: 1, unit: 'kg' } });
+  a.equal(one(w, 'jab', D0).oddStock, 1000); const x = C.advisor(D0, D0, w)(w.recipes.get('r'), 4); a.equal(x.unsure[0].q, 1000); a.deepEqual(x.missing, []); a.equal(x.all, false);
+});
+t('kupione na jeden dzień, wpisane mniej: zostaje ślad zakupu', () => {
+  const w = world({ r: rec([i('jaja', 5, 'szt')]) }, { [D0]: [['r', 4]] }); for (const [d, part] of C.buyParts(one(w, 'jaja', D0), bid(T0), D0, D0)) w.day(d).jaja = { home: false, parts: [part] };
+  withStock(w, { s: { pid: 'jaja', qty: 3, unit: 'szt', cut: T0 + 5 } }); const x = one(w, 'jaja', D0); a.equal(x.short, 2); a.equal(x.partial, true); a.equal(x.have, 10);
 });
