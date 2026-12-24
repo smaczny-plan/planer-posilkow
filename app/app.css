@@ -101,9 +101,9 @@ main{padding-block:16px}main>*+*{margin-top:14px}
 .eat{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 12px;line-height:1.3}.eat>b{font-size:20px}
 /* okna */
 dialog{border:0;padding:0;background:var(--bg);color:var(--ink);width:100%;max-width:100%;margin:auto 0 0;max-height:94dvh;border-radius:22px 22px 0 0;overflow:hidden}
-dialog[open]{display:flex;flex-direction:column}dialog::backdrop{background:rgb(25 10 20/.55)}
+dialog{height:max-content}dialog[open]{display:flex;flex-direction:column}dialog::backdrop{background:rgb(25 10 20/.55)}
 dialog>header{display:flex;align-items:center;gap:8px;padding:12px 10px 8px 18px}dialog>header h2{flex:1;font-size:22px;overflow-wrap:anywhere}
-dialog>.body{overflow-y:auto;padding:6px 18px 18px;flex:1;overscroll-behavior:contain}dialog>.body>*+*{margin-top:14px}
+dialog>header,dialog>footer{flex:none}dialog>.body{overflow-y:auto;padding:6px 18px 18px;flex:1 1 auto;min-height:0;overscroll-behavior:contain}dialog>.body>*+*{margin-top:14px}
 dialog>footer{display:flex;flex-wrap:wrap;gap:10px;padding:12px 18px;background:var(--panel);border-top:1px solid var(--line)}dialog>footer button{flex:1 1 auto}
 .step{display:flex;align-items:center;gap:8px}.step input{width:88px;text-align:center;font-weight:700;font-size:20px}.step button{width:52px;min-height:46px;font-size:24px;padding:0}
 .ing{background:var(--panel);border-radius:14px;padding:10px 12px;display:grid;grid-template-columns:minmax(0,1fr) minmax(76px,96px) 44px;gap:8px;align-items:center}.ing+.ing{margin-top:8px}
@@ -144,7 +144,7 @@ h1{flex:none;margin-right:12px}#status{flex:1}
 @media(max-width:899px){.split>*+*{margin-top:18px}.shop{display:flex;flex-direction:column;gap:14px}.shop aside{display:contents}.shop aside>*{margin:0}.shop .eat{order:3}.dots{gap:2px}.dots i{width:5px;height:5px}}
 @media(min-width:900px){.shop>div>.hint{margin-top:-6px}}
 .lines.panel{padding:4px 16px}
-dialog.tall{height:94dvh}@media(min-width:700px){dialog.tall{height:80dvh}}
+dialog.tall,dialog:has(#rn){height:94dvh}@media(min-width:700px){dialog.tall,dialog:has(#rn){height:80dvh}}
 dialog.tall input[type=search]{position:sticky;top:0;z-index:1}
 .item .top{grid-column:2/-1;display:flex;justify-content:space-between;gap:8px}.item .top>div:first-child{flex:1}
 @media(max-width:699px){.total .tt{flex-wrap:nowrap}.total .big{font-size:26px}}
@@ -168,7 +168,7 @@ button.link.sm{font-size:14px;padding-inline:0;min-height:44px}.item .note.hint{
 .ing.st .same .hint{display:block}.ing.st .same .opt{min-height:44px}
 /* wpisywanie na telefonie: okno nad klawiaturą */
 dialog.typing{margin:var(--top,0) auto auto;max-height:var(--free,100dvh);border-radius:0 0 22px 22px;animation:none}
-dialog.typing.tall{height:var(--free,100dvh)}
+dialog.typing.tall,dialog.typing:has(#rn){height:var(--free,100dvh)}
 html:not(.kb) dialog.pad>.body::after{content:"";display:block;height:45dvh}
 @media(max-height:559px){html dialog.pad>.body::after{display:none!important}dialog.typing>header{padding-block:4px}dialog.typing>footer{padding-block:6px}}
 html.kb dialog.typing>header{padding-block:4px}html.kb dialog.typing>footer{padding-block:6px}
