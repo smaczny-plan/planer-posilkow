@@ -38,7 +38,7 @@ label{display:block;font-weight:600;font-size:15px}label>input:not([type=checkbo
 h1{font-size:20px;font-weight:800;flex:1;white-space:nowrap}
 #status{font-size:13px;opacity:.9;text-align:right;line-height:1.2}
 #data-btn{background:transparent;color:#fff;border-color:rgb(255 255 255/.45);font-size:14px;padding-inline:12px;white-space:nowrap}
-nav{position:fixed;inset:auto 0 0;z-index:6;display:grid;grid-template-columns:repeat(4,1fr);background:var(--panel);border-top:1px solid var(--line);padding:4px 6px 6px}
+nav{position:fixed;inset:auto 0 0;z-index:6;display:grid;grid-template-columns:repeat(5,auto);background:var(--panel);border-top:1px solid var(--line);padding:4px 6px 6px}
 nav a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:56px;font-size:13px;font-weight:600;color:var(--soft);text-decoration:none;border-radius:12px}
 nav svg{width:25px;height:25px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 nav a[aria-current]{color:var(--main);background:var(--tint)}
@@ -155,3 +155,11 @@ button.new{width:100%;margin-bottom:10px;border-color:var(--main);color:var(--ma
 .ing select.dp{grid-column:1/-1}
 @media(max-width:379px){.seg button{padding-inline:4px;font-size:15px}nav a{font-size:13px}}
 button.link.sm{font-size:14px;padding-inline:0;min-height:44px}.item .note.hint{line-height:1.35}
+/* lodówka i doradca */
+.tag.ok{background:light-dark(#e0f1e5,#1d3a26);color:var(--ok)}.gh{margin:14px 4px 8px}#ml .gh:first-child{margin-top:0}
+.cards.one{grid-template-columns:1fr}.card .adv{color:var(--ink);line-height:1.35;margin-top:2px}.adv{display:block;font-size:14px}.adv .tag{margin:0}
+.advice>*+*{margin-top:8px}.advice .link{min-height:44px}.advice h3{flex:1}.advice .card{background:var(--tint)}.advice .hint{margin-top:-8px}
+.plus{font-size:26px;line-height:1;font-weight:600;color:var(--main);flex:none}.soon{font-size:15px}.soon b{color:var(--warn)}
+#ad-l>*+*{margin-top:14px}.ing.st label input{margin-top:4px}.ing.st .same .opt{font-weight:500;color:var(--ink)}.ing.st .same b{color:var(--ink)}
+@media(min-width:900px){.places{display:grid;grid-template-columns:1fr 1fr;gap:24px;align-items:start}#advice.pri{width:auto!important}nav a{padding-inline:11px}}
+@media(max-width:379px){nav{padding-inline:2px}nav a{font-size:12px}}
