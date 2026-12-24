@@ -144,7 +144,7 @@
       const cells = [...byDay.values()].sort((x, y) => (x.d < y.d ? -1 : 1));
       const p = products.get(pid), dim = p ? dimOf(p) : null, pools = [];
       const st = (stockBy.get(pid) || []).map(([id, s]) => { const base = p ? toBase(p, s.qty, s.unit) : null; return { ...s, id, base, left: base || 0, uses: [] }; })
-        .sort((x, y) => (x.exp || '9999').localeCompare(y.exp || '9999') || x.place.localeCompare(y.place) || x.at - y.at); // najpierw to, co trzeba szybciej zużyć
+        .sort((x, y) => !x.end - !y.end || (x.exp || '9999').localeCompare(y.exp || '9999') || x.place.localeCompare(y.place) || x.at - y.at); // najpierw to, co już zjedzone (wpisy zamknięte), potem to, co trzeba szybciej zużyć
       const cut = (x, d) => st.some(s => d >= s.day && batchTime(x.b) < s.cut);
       for (const c of cells) {
         c.stk = 0; c.gone = 0;
@@ -245,6 +245,12 @@
       }
     }
     return out.sort((x, y) => (x.exp || '9999').localeCompare(y.exp || '9999') || (x.p?.name || '').localeCompare(y.p?.name || '', 'pl'));
+  }
+  // Skąd dzisiejsze posiłki biorą produkt: need ile potrzeba, bought z odhaczonych zakupów, lack ile brakuje, uses(id) ile z danego wpisu.
+  function todayUse(pid, today, D) {
+    const r = allocate(today, today, D).get(pid), c = r?.cells.find(c => c.d === today);
+    return { need: c?.n?.need || 0, lack: c?.lack || 0, bought: c && !c.home ? Math.max(0, c.need - c.lack - c.stk - c.gone) : 0,
+      uses: id => (r?.st.find(s => s.id === id)?.uses || []).filter(u => u.d === today).reduce((n, u) => n + u.q, 0) };
   }
   // Ile produktu z odhaczonych zakupów jest jeszcze niezużyte, licząc od dziś.
   function openPurchase(pid, today, D) {
@@ -403,7 +409,7 @@
     return Object.keys(items).length || manual.length ? { items, manual, u } : null;
   }
 
-  const api = { PLACES, allocate, stockState, openPurchase, advisor, sunday, daysTo: span, merge, raw, CATS, DEPTS, UNITS, COLS, round2, parseNum, money, num, unitLabel, qty, plural, portions, dimOf, packBase, toBase, packLabel, ingCost, recipeCost, mealsCost,
+  const api = { PLACES, allocate, stockState, todayUse, openPurchase, advisor, sunday, daysTo: span, merge, raw, CATS, DEPTS, UNITS, COLS, round2, parseNum, money, num, unitLabel, qty, plural, portions, dimOf, packBase, toBase, packLabel, ingCost, recipeCost, mealsCost,
     buildNeeds, shopList, buyParts, dayKey, bare, packsFor, iso, dt, addDays, monday, addMonths, monthRange, range, isDate, clean, readBackup };
   if (typeof module !== 'undefined') module.exports = api; else root.Core = api;
 })(typeof window !== 'undefined' ? window : globalThis);
