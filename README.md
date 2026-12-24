@@ -1,11 +1,11 @@
 # Planer posiłków
 
-Aplikacja po polsku do planowania posiłków na cały miesiąc. Z własnych przepisów i cen produktów sama tworzy listę zakupów i liczy koszt.
+Aplikacja po polsku do planowania posiłków na cały miesiąc. Dodajesz propozycje posiłków ze składnikami i wstawiasz je do planu, a aplikacja sama tworzy listę zakupów na dzień, tydzień lub miesiąc i liczy koszt.
 
 - **Plan:** dzień, tydzień i miesiąc, pięć kategorii posiłków, kopiowanie dnia i tygodnia.
-- **Przepisy:** składniki z bazy produktów, koszt przepisu i jednej porcji.
+- **Propozycje:** śniadania, obiady, kolacje, przekąski i posiłki na wynos. Każda ma listę składników i koszt jednej porcji.
 - **Produkty:** opakowania, ceny i data ostatniej zmiany ceny.
-- **Zakupy:** zsumowana lista według działów sklepu, odhaczanie, „mam w domu”, rzeczy spoza planu.
+- **Zakupy:** zsumowana lista według działów sklepu, wspólne odhaczanie na dzień, tydzień i miesiąc, „mam w domu”, rzeczy spoza planu.
 
 Aplikacja pokazuje dwie kwoty: koszt posiłków (zużyte składniki) i koszt zakupów (pełne opakowania).
 

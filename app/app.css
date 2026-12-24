@@ -150,3 +150,8 @@ dialog.tall input[type=search]{position:sticky;top:0;z-index:1}
 @media(max-width:699px){.total .tt{flex-wrap:nowrap}.total .big{font-size:26px}}
 @media(max-width:699px){.item{column-gap:2px;padding-right:8px;grid-template-columns:44px minmax(0,1fr) auto}.item .chk{width:44px}.item .acts{gap:5px}.item .acts button{padding-inline:7px}.item .acts .hm{width:58px}.item .pen{margin-right:3px;width:14px}}
 @media(min-width:900px){.item .acts .hm{width:auto;padding-inline:12px;white-space:nowrap}}
+.pk .mk{width:28px;height:28px;flex:none;border:2px solid var(--soft);border-radius:8px;display:grid;place-items:center;font-weight:800;line-height:1}.pk[aria-pressed=true]{border-color:var(--main)}.pk[aria-pressed=true] .mk{background:var(--main);color:var(--on);border-color:var(--main)}
+button.new{width:100%;margin-bottom:10px;border-color:var(--main);color:var(--main);text-align:left}#ppl{margin-top:12px}
+.ing select.dp{grid-column:1/-1}
+@media(max-width:379px){.seg button{padding-inline:4px;font-size:15px}nav a{font-size:13px}}
+button.link.sm{font-size:14px;padding-inline:0;min-height:44px}.item .note.hint{line-height:1.35}

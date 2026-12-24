@@ -49,13 +49,16 @@
     if (d === 'm' && to === 's' && p.pieceWeight) return (q * f) / p.pieceWeight;
     return null;
   }
-  const packLabel = p => (p.byWeight ? '1\u00a0kg' : num(p.packSize) + '\u00a0' + unitLabel(p.unit));
+  // Produkt dopisany samą nazwą: nie znamy opakowania ani ceny.
+  const bare = p => !p.byWeight && !p.packSize;
+  const packLabel = p => (bare(p) ? '' : p.byWeight ? '1\u00a0kg' : num(p.packSize) + '\u00a0' + unitLabel(p.unit));
 
   // ---- koszt posiłków (zużyte składniki) ----
   // Powody braku: 'price' brak ceny, 'unit' nie da się przeliczyć, 'gone' produkt usunięty.
   function ingCost(ing, scale, prods) {
     const p = prods.get(ing.pid);
     if (!p) return { cost: null, reason: 'gone', name: ing.name || 'Usunięty produkt' };
+    if (bare(p)) return { cost: null, reason: 'price', name: p.name };
     const b = toBase(p, ing.qty * scale, ing.unit);
     if (b === null) return { cost: null, reason: 'unit', name: p.name };
     if (p.price === null) return { cost: null, reason: 'price', name: p.name };
@@ -101,43 +104,84 @@
   const packsFor = (p, base) => (base <= EPS ? 0 : Math.ceil(base / packBase(p) - EPS));
   const buyCost = (p, base) => round2(p.byWeight ? (p.price * base) / 1000 : p.price * packsFor(p, base));
 
-  // list = { items: {pid: {bought, home, have, dim, name, dept}}, manual: [...] }
-  function computeList(needs, list, prods) {
-    const items = [], st = list?.items || {};
-    const ids = new Set(needs.keys());
-    for (const [id, s] of Object.entries(st)) if (s.bought) ids.add(id);
-    for (const pid of ids) {
-      const n = needs.get(pid), s = st[pid] || {}, p = prods.get(pid);
-      const it = {
-        kind: 'plan', id: pid, p, name: p?.name || n?.name || s.name || 'Usunięty produkt', dept: p?.dept || s.dept || 'Inne',
-        need: n?.need || 0, odd: n?.odd || {}, from: n ? [...n.from] : [], inPlan: !!n, home: !!s.home && !!n,
-        bought: false, partial: false, packs: 0, target: 0, have: 0, cost: null, boughtCost: 0, leftCost: 0, reason: null
+  // Zakupy zapisują się przy dniach: lists['2026-12-24_2026-12-24'] = { items: {pid: {home, parts, name, dept}}, manual: [...] }.
+  // part = jedno odhaczenie: b numer zakupu, have ile kupiono, alloc ile z tego jest na ten dzień, spare ile zostało z opakowania,
+  // from/to okres, na który robiono zakupy. Reszta z opakowania służy w tygodniach tego okresu.
+  const dayKey = d => d + '_' + d;
+  const span = (a, b) => Math.round((dt(b) - dt(a)) / 864e5);
+  const sunday = d => addDays(monday(d), 6);
+  function shopList(a, b, { days, recipes, products, lists }) {
+    const rows = new Map(), inView = d => d >= a && d <= b, items = [];
+    const saved = []; // wszystkie zapisane pozycje: dzień, okres, produkt
+    for (const [key, l] of lists) { const [x, y] = key.split('_'); for (const [pid, s] of Object.entries(l.items)) saved.push({ x, y, pid, s }); }
+    let lo = monday(addDays(a, -28)), hi = sunday(b); // cztery tygodnie wstecz, żeby przypomnieć o resztkach
+    for (let more = true; more;) { // dołącz tygodnie, których dotyczą te same zakupy
+      more = false;
+      for (const { x, s } of saved) for (const t of s.parts) {
+        const f = monday(t.from < x ? t.from : x), e = sunday(t.to > x ? t.to : x);
+        if (f <= hi && e >= lo && (f < lo || e > hi)) { if (f < lo) lo = f; if (e > hi) hi = e; more = true; }
+      }
+    }
+    const all = range(lo, hi), cell = (pid, d) => { if (!rows.has(pid)) rows.set(pid, new Map()); const r = rows.get(pid); if (!r.has(d)) r.set(d, { d, parts: [], home: false }); return r.get(d); };
+    for (const d of all) for (const [pid, n] of buildNeeds(days.get(d)?.meals || [], recipes, products)) cell(pid, d).n = n;
+    for (const { x, y, pid, s } of saved) {
+      if (y < lo || x > hi) continue;
+      if (s.parts.length && x >= lo) { const c = cell(pid, x); c.parts.push(...s.parts); c.s = s; }
+      if (s.home) for (const d of x === y ? [x] : range(x, y)) if (rows.get(pid)?.has(d)) rows.get(pid).get(d).home = true;
+    }
+    for (const [pid, byDay] of rows) {
+      const cells = [...byDay.values()].sort((x, y) => (x.d < y.d ? -1 : 1));
+      if (!cells.some(c => inView(c.d) && (c.n || c.parts.some(x => x.have > 0)))) continue;
+      const p = products.get(pid), dim = p ? dimOf(p) : null, pools = [], last = cells.findLast(c => c.n || c.s);
+      const covers = (t, d) => monday(t.from) <= d && d <= sunday(t.to);
+      for (const c of cells) {
+        c.need = c.home ? 0 : c.n?.need || 0; c.odd = c.home ? {} : c.n?.odd || {};
+        c.parts = c.parts.map(x => (!p || x.dim === dim ? x : { ...x, dim, other: true, have: bare(p) || p.byWeight ? c.need : packsFor(p, c.need) * packBase(p), alloc: 0, spare: 0 })); // produkt zmienił jednostkę
+        c.have = c.parts.reduce((n, x) => n + x.have, 0);
+        let left = c.need;
+        for (const x of c.parts) { const use = Math.min(left, x.alloc); left -= use; pools.push({ ...x, left: x.spare + x.alloc - use }); }
+        c.lack = left;
+      }
+      pools.sort((x, y) => (x.to < y.to ? -1 : x.to > y.to ? 1 : 0));
+      for (const c of cells) {
+        // Usunięty produkt albo nowa jednostka: ilości nie da się porównać, ale zrobiony zakup zostaje zrobiony.
+        const any = pools.some(x => (!p || x.other) && covers(x, c.d));
+        if (any) c.lack = 0;
+        for (const x of pools) if (c.lack > 0 && x.left > 0 && covers(x, c.d)) { const use = Math.min(x.left, c.lack); x.left -= use; c.lack -= use; }
+        if (c.lack <= EPS * Math.max(1, c.need)) c.lack = 0;
+        c.oddLeft = Object.keys(c.odd).length > 0 && !any && !c.parts.some(x => x.odd);
+      }
+      const v = cells.filter(c => inView(c.d)), sum = k => v.reduce((n, c) => n + c[k], 0), odd = {};
+      for (const c of v) for (const [k, q] of Object.entries(c.odd)) odd[k] = (odd[k] || 0) + q;
+      const planned = v.filter(c => c.n), it = {
+        kind: 'plan', id: pid, p, dim, name: p?.name || last?.n?.name || last?.s?.name || 'Usunięty produkt', dept: p?.dept || last?.s?.dept || 'Inne',
+        need: sum('need'), odd, have: sum('have'), short: sum('lack'), inPlan: planned.length > 0, home: planned.length > 0 && planned.every(c => c.home) && !v.some(c => c.have > 0), someHome: planned.some(c => c.home),
+        cost: null, boughtCost: 0, leftCost: 0, reason: null, cells: v
       };
-      if (p) {
-        it.dim = dimOf(p);
-        it.target = p.byWeight ? it.need : packsFor(p, it.need) * packBase(p);
-        if (s.bought) {
-          it.have = s.dim === it.dim && s.have != null ? s.have : it.target;
-          it.bought = it.have + EPS * Math.max(1, it.target) >= it.target;
-          it.partial = !it.bought;
-        }
-        const total = it.bought ? it.have : it.target;
-        it.packs = packsFor(p, total);
-        it.buyBase = total;
-        it.leftBase = it.partial ? it.target - it.have : it.bought ? 0 : it.target;
-        if (p.price !== null) {
-          if (s.bought) it.boughtCost = buyCost(p, it.have);
-          it.leftCost = buyCost(p, it.leftBase);
-          it.cost = it.need <= EPS && Object.keys(it.odd).length && !it.boughtCost ? null : round2(it.boughtCost + it.leftCost);
-        } else it.reason = 'price';
-        if (Object.keys(it.odd).length) it.reason = it.reason || 'unit';
-      } else { it.reason = 'gone'; it.bought = !!s.bought; }
+      const hasOdd = Object.keys(odd).length > 0;
+      it.bought = !it.home && it.short === 0 && !v.some(c => c.oddLeft);
+      it.partial = !it.bought && it.need - it.short > EPS;
+      it.elsewhere = it.bought && !it.have && it.need > 0; // kupione razem z zakupami na inny dzień
+      // Reszta z wcześniejszych tygodni nie liczy się sama (mogła się zepsuć albo skończyć), ale o niej przypominamy.
+      const lacking = v.find(c => c.lack > 0), old = lacking ? pools.filter(x => !x.other && x.left > EPS && sunday(x.to) < lacking.d) : [], rest = old.reduce((n, x) => n + x.left, 0);
+      it.rest = p && rest + EPS >= it.short && it.short > 0 ? rest : 0;
+      it.leftBase = !p || !it.short ? 0 : p.byWeight || bare(p) ? it.short : packsFor(p, it.short) * packBase(p);
+      if (!p) it.reason = 'gone';
+      else if (p.price === null) it.reason = it.elsewhere ? null : 'price';
+      else {
+        it.boughtCost = buyCost(p, it.have); it.leftCost = buyCost(p, it.leftBase);
+        it.cost = it.need <= EPS && hasOdd && !it.boughtCost ? null : round2(it.boughtCost + it.leftCost);
+        if (hasOdd) it.reason = 'unit';
+      }
       items.push(it);
     }
-    for (const m of list?.manual || []) {
-      const cost = m.price === null ? null : round2(m.price * m.qty);
-      items.push({ kind: 'manual', id: m.id, m, name: m.name, dept: m.dept, home: !!m.home, bought: !!m.bought, cost,
-        boughtCost: m.bought && cost ? cost : 0, leftCost: !m.bought && cost ? cost : 0, reason: cost === null ? 'price' : null });
+    for (const [key, l] of lists) {
+      const [x, y] = key.split('_'); if (!l.manual.length || x > b || y < a) continue;
+      for (const m of l.manual) {
+        const cost = m.price === null ? null : round2(m.price * m.qty);
+        items.push({ kind: 'manual', id: m.id, key, m, wide: span(x, y) > span(a, b) ? [x, y] : null, name: m.name, dept: m.dept, home: !!m.home, bought: !!m.bought, cost,
+          boughtCost: m.bought && cost ? cost : 0, leftCost: !m.bought && cost ? cost : 0, reason: cost === null ? 'price' : null });
+      }
     }
     const t = { bought: 0, left: 0, missing: [], count: 0, done: 0 };
     for (const i of items) {
@@ -147,9 +191,12 @@
       if (i.reason) t.missing.push({ name: i.name, reason: i.reason });
     }
     t.bought = round2(t.bought); t.left = round2(t.left); t.total = round2(t.bought + t.left);
-    items.sort((a, b) => a.name.localeCompare(b.name, 'pl'));
+    items.sort((x, y) => x.name.localeCompare(y.name, 'pl'));
     return { items, totals: t };
   }
+  // Odhaczenie pozycji: nowe wpisy przy dniach, na które jest potrzebna. Całe opakowanie zapisuje się przy pierwszym z nich.
+  const buyParts = (it, batch, from, to) => it.cells.filter(c => c.n && !c.home && (c.lack > 0 || c.oddLeft))
+    .map((c, n) => [c.d, { b: batch, have: n ? 0 : it.leftBase, alloc: c.lack, spare: n ? 0 : Math.max(0, it.leftBase - it.short), dim: it.dim, odd: Object.keys(c.odd).length > 0, from, to }]);
 
   // ---- daty (zawsze lokalne, tydzień od poniedziałku) ----
   const pad = n => String(n).padStart(2, '0');
@@ -176,17 +223,19 @@
     products(x) {
       if (!x || !str(x.name).trim()) return null;
       const byWeight = x.byWeight === true;
-      if (!byWeight && (!pos(x.packSize) || !UNITS[x.unit])) return null;
-      return { name: str(x.name).trim(), dept: dept(x.dept), byWeight, packSize: byWeight ? 1 : x.packSize, unit: byWeight ? 'kg' : x.unit,
-        price: price(x.price), pieceWeight: pos(x.pieceWeight) ? x.pieceWeight : null, priceDate: isDate(x.priceDate) ? x.priceDate : null,
-        sample: x.sample === true, samplePrice: price(x.price) !== null && (x.samplePrice ?? x.sample) === true, u: +x.u || 0 };
+      if (!byWeight && !UNITS[x.unit]) return null;
+        const size = byWeight ? 1 : pos(x.packSize) ? x.packSize : null, cost = size ? price(x.price) : null; // bez opakowania cena nic nie znaczy
+      return { name: str(x.name).trim(), dept: dept(x.dept), byWeight, packSize: size, unit: byWeight ? 'kg' : x.unit,
+        price: cost, pieceWeight: pos(x.pieceWeight) ? x.pieceWeight : null, priceDate: isDate(x.priceDate) ? x.priceDate : null,
+        sample: x.sample === true, samplePrice: cost !== null && (x.samplePrice ?? x.sample) === true, u: +x.u || 0 };
     },
     recipes(x) {
       if (!x || !str(x.name).trim() || !pos(x.servings)) return null;
       return { name: str(x.name).trim(), cats: CATS.map(c => c.id).filter(c => Array.isArray(x.cats) && x.cats.includes(c)), servings: x.servings,
         ingredients: (Array.isArray(x.ingredients) ? x.ingredients : []).filter(i => i && ID.test(i.pid) && pos(i.qty) && UNITS[i.unit])
           .map(i => ({ pid: i.pid, qty: i.qty, unit: i.unit, name: str(i.name) })),
-        steps: str(x.steps, 20000), notes: str(x.notes, 20000), sample: x.sample === true, u: +x.u || 0 };
+        ...(str(x.steps, 20000) && { steps: str(x.steps, 20000) }), ...(str(x.notes, 20000) && { notes: str(x.notes, 20000) }), // z dawnej wersji, tylko przechowywane
+        sample: x.sample === true, u: +x.u || 0 };
     },
     days(x, id) {
       if (!x || !isDate(id) || !Array.isArray(x.meals)) return null;
@@ -197,9 +246,13 @@
       const [a, b] = String(id).split('_');
       if (!x || !isDate(a) || !isDate(b)) return null;
       const items = {};
-      for (const [k, s] of Object.entries(x.items || {})) if (ID.test(k) && s && (s.bought || s.home)) {
-        items[k] = { bought: s.bought === true, home: s.home === true, have: typeof s.have === 'number' && s.have >= 0 ? s.have : null,
-          dim: ['m', 'v', 's'].includes(s.dim) ? s.dim : null, name: str(s.name), dept: dept(s.dept) };
+      const nn = v => (typeof v === 'number' && isFinite(v) && v >= 0 ? v : 0);
+      const dimOk = v => (['m', 'v', 's'].includes(v) ? v : null), day = (v, or) => (isDate(v) ? v : or);
+      for (const [k, s] of Object.entries(x.items || {})) {
+        const list = (Array.isArray(s?.parts) ? s.parts : []).filter(p => p && ID.test(p.b)).map(p => ({ b: p.b, have: nn(p.have), alloc: nn(p.alloc), spare: nn(p.spare), dim: dimOk(p.dim), odd: p.odd === true, from: day(p.from, a), to: day(p.to, b) }));
+        // Zapis z poprzedniej wersji: jedno odhaczenie na cały okres.
+        if (s?.bought === true && !list.length) list.push({ b: 'dawne-' + a + '-' + b, have: nn(s.have), alloc: 0, spare: nn(s.have), dim: dimOk(s.dim), odd: true, from: a, to: b });
+        if (ID.test(k) && (s?.home || list.length)) items[k] = { home: s.home === true, parts: list, name: str(s.name), dept: dept(s.dept) };
       }
       return { items, manual: (Array.isArray(x.manual) ? x.manual : []).filter(m => m && ID.test(m.id) && str(m.name).trim())
         .map(m => ({ id: m.id, name: str(m.name).trim(), dept: dept(m.dept), qty: pos(m.qty) ? m.qty : 1, price: price(m.price), bought: m.bought === true, home: m.home === true })), u: +x.u || 0 };
@@ -245,6 +298,6 @@
   }
 
   const api = { merge, raw, CATS, DEPTS, UNITS, COLS, round2, parseNum, money, num, unitLabel, qty, plural, portions, dimOf, packBase, toBase, packLabel, ingCost, recipeCost, mealsCost,
-    buildNeeds, computeList, packsFor, iso, dt, addDays, monday, addMonths, monthRange, range, isDate, clean, readBackup };
+    buildNeeds, shopList, buyParts, dayKey, bare, packsFor, iso, dt, addDays, monday, addMonths, monthRange, range, isDate, clean, readBackup };
   if (typeof module !== 'undefined') module.exports = api; else root.Core = api;
 })(typeof window !== 'undefined' ? window : globalThis);

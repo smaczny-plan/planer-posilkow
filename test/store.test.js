@@ -34,7 +34,7 @@ t('stara niezapisana zmiana nie nadpisuje nowszej', async () => {
   f.docs.set('products/x', { ...P, price: 9, u: 200 }); const A = page(f, mem); await A.start(() => {}); await wait(60); a.equal(A.data.products.get('x').price, 9); a.equal(f.docs.get('products/x').price, 9);
 });
 
-const item = n => ({ bought: true, home: false, have: 1000, dim: 'm', name: n, dept: 'Inne' }), K = '2026-12-21_2026-12-27';
+const item = n => ({ home: false, parts: [{ b: 'b1', have: 1000, alloc: 300, spare: 700, dim: 'm', odd: false, from: '2026-12-21', to: '2026-12-21' }], name: n, dept: 'Inne' }), K = '2026-12-21_2026-12-21';
 const two = async () => { const f = fakeDb(), A = page(f, {}), B = page(f, {}); await A.start(() => {}); await B.start(() => {}); await wait(30); return [f, A, B]; };
 t('telefon offline ze starszą ceną nie nadpisuje nowszej z komputera', async () => {
   const [f, A, B] = await two(); A.put('products', 'x', P); await wait(60);
