@@ -42,6 +42,25 @@
   const warnBox = list => (list.length ? `<div class="warn"><b>Suma jest niepełna.</b> Nie policzono: ${esc(missText(list))}.</div>` : '');
 
   // ---- okna ----
+  // Klawiatura telefonu zasłania dół ekranu. Okno z polami od razu otwiera się u góry (żeby nie przeskakiwało pod palcem), mieści się nad klawiaturą, a pole przewija się na widoczne miejsce.
+  // Gdy przeglądarka nie podaje wysokości klawiatury (np. planer otwarty wewnątrz Claude), pod treścią pojawia się zapas miejsca do przewinięcia.
+  const vv = window.visualViewport, touch = matchMedia('(pointer:coarse)'), TYPED = 'input:not([type=checkbox],[type=radio],[type=date],[type=file]), textarea';
+  function fitKeyboard() {
+    const r = document.documentElement, free = vv && vv.scale < 1.05 ? vv.height : innerHeight;
+    r.style.setProperty('--free', free + 'px'); r.style.setProperty('--top', (vv && vv.scale < 1.05 ? vv.offsetTop : 0) + 'px'); r.classList.toggle('kb', innerHeight - free > 120);
+  }
+  function showField(el) {
+    const d = el.closest('dialog.typing'), body = d && $('.body', d); if (!body || !body.contains(el) || document.activeElement !== el) return;
+    const b = body.getBoundingClientRect(), f = el.getBoundingClientRect(), known = document.documentElement.classList.contains('kb') || innerHeight < 560;
+    const low = known ? b.bottom - 12 : Math.min(b.bottom, innerHeight * 0.42); // połowa ekranu może być pod klawiaturą
+    if (!known && f.bottom > low) d.classList.add('pad');
+    if (f.bottom > low || f.top < b.top + 8) body.scrollTop += f.top - b.top - Math.max(8, Math.min(56, low - b.top - f.height));
+  }
+  vv?.addEventListener('resize', () => { fitKeyboard(); if (document.activeElement?.matches?.(TYPED)) showField(document.activeElement); }); vv?.addEventListener('scroll', fitKeyboard); fitKeyboard();
+  document.addEventListener('focusin', e => {
+    const d = e.target.closest?.('dialog'); if (!d || !touch.matches || !e.target.matches(TYPED)) return;
+    requestAnimationFrame(() => showField(e.target)); setTimeout(() => showField(e.target), 350);
+  });
   let closedAt = -1e9;
   document.addEventListener('click', e => { if (e.isTrusted && e.detail > 0 && performance.now() - closedAt < 350 && !e.target.closest('dialog, #toast')) { e.preventDefault(); e.stopPropagation(); } }, true);
   function sheet(title, body, foot, opt = {}) {
@@ -56,6 +75,7 @@
     d.addEventListener('click', e => { if (e.target.closest('[data-close]') || (e.target === d && down === d)) d.tryClose(); });
     let gone = false; const end = () => { if (gone) return; gone = true; closedAt = performance.now(); d.remove(); opt.onclose?.(); };
     d.addEventListener('close', end); const shut = d.close.bind(d); d.close = () => { shut(); end(); };
+    if (touch.matches && (opt.typing || $(TYPED, d))) d.classList.add('typing');
     document.body.append(d); d.showModal();
     if (opt.focus) $(opt.focus, d)?.focus(); else $('.body', d).scrollTop = 0;
     return d;
@@ -381,7 +401,7 @@
       ${i.gap() > 0 && i.meals.length ? `<div class="c same"><b>Dziś w planie. Zaznacz, co jest już zjedzone:</b>${i.meals.map(m => `<label class="opt"><input type="checkbox" data-f="eaten" value="${m.id}"${i.eaten.includes(m.id) ? ' checked' : ''}>${esc(m.name)}, ${qty(m.q, C.dimOf(p))}</label>`).join('')}<span class="hint">Wpisz tyle, ile widzisz teraz. Reszta odejmie się sama.</span></div>` : ''}
       ${i.open ? `<div class="c same bought"${s && !changed() ? ' hidden' : ''}><b>Ten produkt jest odhaczony na liście zakupów. Czy to ta sama rzecz?</b><label class="opt"><input type="radio" name="same-${n}" data-f="same" value="1"${i.same ? ' checked' : ''}>Tak, wpisuję to, co kupiłam</label><label class="opt"><input type="radio" name="same-${n}" data-f="same" value=""${i.same ? '' : ' checked'}>Nie, mam to oprócz zakupów</label></div>` : ''}</div>`; };
     const d = sheet(s ? 'Popraw zapas' : `${C.PLACES.find(p => p.id === place).name}: ile masz?`, `<div id="srows"></div>${s ? `<label>Miejsce<select id="spl">${C.PLACES.map(p => `<option value="${p.id}"${p.id === s.place ? ' selected' : ''}>${p.name}</option>`).join('')}</select></label><p class="hint">Gdy przekładasz do zamrażarki, zmień też datę.</p>` : ''}`,
-      `<p class="err grow" style="flex-basis:100%" role="alert"></p>${s ? '<button class="del" id="sdel">Usuń</button>' : '<button data-close>Anuluj</button>'}<button class="pri" id="sok">Zapisz</button>`, { dirty: () => state() !== start });
+      `<p class="err grow" style="flex-basis:100%" role="alert"></p>${s ? '<button class="del" id="sdel">Usuń</button>' : '<button data-close>Anuluj</button>'}<button class="pri" id="sok">Zapisz</button>`, { typing: true, dirty: () => state() !== start });
     const state = () => JSON.stringify([rows, $('#spl', d)?.value]), draw = () => { $('#srows', d).innerHTML = rows.map(row).join(''); };
     draw(); const start = state(); if (!s) $('#sq-0', d).focus();
     $('#srows', d).addEventListener('input', e => { const f = e.target.dataset.f; if (!f) return; const i = rows[+e.target.closest('.ing').dataset.n]; 
