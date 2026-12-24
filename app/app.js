@@ -339,8 +339,8 @@
   const snapStock = () => { const old = new Map(D.stock); return () => { for (const id of new Set([...old.keys(), ...D.stock.keys()])) if (old.get(id) !== D.stock.get(id)) old.has(id) ? Store.put('stock', id, old.get(id)) : Store.del('stock', id); }; };
   // Zamyka wpis: to, co już zużyto, zostaje zapisane dla minionych dni, reszta znika.
   function closeStock(s, asId = s.id, cooked = false) {
-    const x = D.stock.get(s.id), eaten = s.past + (cooked ? s.next.filter(u => u.d === today()).reduce((n, u) => n + u.q, 0) : 0);
-    Store.put('stock', asId, { ...x, qty: eaten ? eaten / C.toBase(s.p, 1, s.unit) : 0, end: cooked ? addDays(today(), 1) : today() });
+    const x = D.stock.get(s.id), now = cooked ? s.next.filter(u => u.d === today()).reduce((n, u) => n + u.q, 0) : 0, eaten = s.past + now;
+    Store.put('stock', asId, { ...x, qty: eaten ? eaten / C.toBase(s.p, 1, s.unit) : 0, end: cooked ? addDays(today(), 1) : today(), ...(now && { ate: C.splitEaten(now, C.mealsLeft(s.pid, today(), D)) }) });
     for (const [id, o] of [...D.stock]) if (o.end && o.end < addDays(today(), -100)) Store.del('stock', id);
   }
   // Zanim zmieni się propozycja, produkt albo wpis: to, co zjedzono do wczoraj, zostaje odjęte na stałe.
@@ -370,7 +370,7 @@
     for (const i of rows) { i.same = true; i.open = i.nw ? 0 : C.openPurchase(i.pid, today(), D); i.eaten = [];
       const p = D.products.get(i.pid), u = p && C.todayUse(i.pid, today(), D); i.first = i.q;
       i.gap = () => (u ? u.lack + (s ? u.uses(s.id) : 0) + (i.open && i.same && !(s && !changed()) ? u.bought : 0) : 0); // ile dzisiejsze posiłki wezmą z tego wpisu
-      i.meals = p ? dayMeals(today()).map(m => ({ id: m.id, name: D.recipes.get(m.rid).name, q: C.buildNeeds([m], D.recipes, D.products).get(i.pid)?.need || 0 })).filter(m => m.q > 0) : [];
+      i.meals = p ? C.mealsLeft(i.pid, today(), D) : [];
       i.ate = () => Math.min(i.gap(), i.meals.filter(m => i.eaten.includes(m.id)).reduce((n, m) => n + m.q, 0)); }
     const changed = () => !s || s.now === null || rows[0].q.trim() !== rows[0].first || rows[0].unit !== s.unit;
     const loose = i => C.bare(D.products.get(i.pid)) && !usesProduct(i.pid).length && !stockOf(i.pid).some(([k, x]) => !x.end && k !== id);
@@ -378,7 +378,7 @@
     const row = (i, n) => { const p = D.products.get(i.pid); return `<div class="ing st" data-n="${n}"><span class="nm">${esc(i.name)}</span>${s || rows.length < 2 ? '' : '<button type="button" class="ico rm" data-x="rm" aria-label="Usuń z listy">×</button>'}
       <input id="sq-${n}" data-f="q" inputmode="decimal" autocomplete="off" placeholder="Ilość" aria-label="Ilość: ${esc(i.name)}" value="${esc(i.q)}"><select data-f="unit" aria-label="Jednostka: ${esc(i.name)}">${i.unit ? '' : '<option value="" selected disabled>jednostka</option>'}${units(i).map(u => `<option value="${u}"${u === i.unit ? ' selected' : ''}>${C.unitLabel(u)}</option>`).join('')}</select>
       ${i.nw ? `<select class="dp" data-f="dept" aria-label="Dział sklepu: ${esc(i.name)}">${deptOpts(i.dept)}</select>` : ''}<label class="c">Zużyj do <span class="hint">nieobowiązkowe</span><input type="date" data-f="exp" value="${i.exp}"></label>
-      ${i.gap() > 0 ? `<div class="c same"><b>Dziś w planie. Zaznacz, co jest już zjedzone:</b>${i.meals.map(m => `<label class="opt"><input type="checkbox" data-f="eaten" value="${m.id}"${i.eaten.includes(m.id) ? ' checked' : ''}>${esc(m.name)}, ${qty(m.q, C.dimOf(p))}</label>`).join('')}<span class="hint">Wpisz tyle, ile widzisz teraz. Reszta odejmie się sama.</span></div>` : ''}
+      ${i.gap() > 0 && i.meals.length ? `<div class="c same"><b>Dziś w planie. Zaznacz, co jest już zjedzone:</b>${i.meals.map(m => `<label class="opt"><input type="checkbox" data-f="eaten" value="${m.id}"${i.eaten.includes(m.id) ? ' checked' : ''}>${esc(m.name)}, ${qty(m.q, C.dimOf(p))}</label>`).join('')}<span class="hint">Wpisz tyle, ile widzisz teraz. Reszta odejmie się sama.</span></div>` : ''}
       ${i.open ? `<div class="c same bought"${s && !changed() ? ' hidden' : ''}><b>Ten produkt jest odhaczony na liście zakupów. Czy to ta sama rzecz?</b><label class="opt"><input type="radio" name="same-${n}" data-f="same" value="1"${i.same ? ' checked' : ''}>Tak, wpisuję to, co kupiłam</label><label class="opt"><input type="radio" name="same-${n}" data-f="same" value=""${i.same ? '' : ' checked'}>Nie, mam to oprócz zakupów</label></div>` : ''}</div>`; };
     const d = sheet(s ? 'Popraw zapas' : `${C.PLACES.find(p => p.id === place).name}: ile masz?`, `<div id="srows"></div>${s ? `<label>Miejsce<select id="spl">${C.PLACES.map(p => `<option value="${p.id}"${p.id === s.place ? ' selected' : ''}>${p.name}</option>`).join('')}</select></label><p class="hint">Gdy przekładasz do zamrażarki, zmień też datę.</p>` : ''}`,
       `<p class="err grow" style="flex-basis:100%" role="alert"></p>${s ? '<button class="del" id="sdel">Usuń</button>' : '<button data-close>Anuluj</button>'}<button class="pri" id="sok">Zapisz</button>`, { dirty: () => state() !== start });
@@ -400,7 +400,7 @@
       if ($$('input[type=date]', d).some(x => x.validity.badInput || (x.value && !C.isDate(x.value)))) return err('Data jest niepełna. Popraw ją albo wyczyść.');
       const back = snapStock(), t = Date.now(), made = [], undo = () => { back(); for (const k of made) if (!usesProduct(k).length && !stockOf(k).length) Store.del('products', k); };
       // Zjedzone dzisiaj: osobny wpis zamknięty na koniec dnia, więc w lodówce od razu widać to, co naprawdę zostało.
-      const ate = (i, cut) => { const q = i.ate(); if (q > 0) Store.put('stock', uid(), { pid: i.pid, place, qty: q / C.toBase(D.products.get(i.pid), 1, i.unit), unit: i.unit, exp: null, day: today(), at: t, cut, end: addDays(today(), 1) }); };
+      const ate = (i, cut) => { const q = i.ate(); if (q > 0) Store.put('stock', uid(), { pid: i.pid, place, qty: q / C.toBase(D.products.get(i.pid), 1, i.unit), unit: i.unit, exp: null, day: today(), at: t, cut, end: addDays(today(), 1), ate: C.splitEaten(q, i.meals.filter(m => i.eaten.includes(m.id))) }); };
       if (s) {
         const eat = rows[0].eaten.length > 0, mod = changed() || eat, q0 = rows[0]; if (mod) q0.ate = (v => () => v)(q0.ate());
         settle([s.pid]); const cur = D.stock.get(id), i = rows[0]; if (!cur) { d.close(); return; }

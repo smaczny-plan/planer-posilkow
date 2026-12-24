@@ -21,7 +21,7 @@
   const nf = new Intl.NumberFormat('pl-PL', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const qf = new Intl.NumberFormat('pl-PL', { maximumFractionDigits: 3, useGrouping: false }), q2 = new Intl.NumberFormat('pl-PL', { maximumFractionDigits: 2, useGrouping: false });
   // Pełna wartość do pól edycji, bez zaokrąglania.
-  const raw = x => (Math.abs(x) < 1e-6 ? x.toFixed(12).replace(/0+$/, '') : String(+x.toPrecision(12))).replace('.', ',');
+  const raw = x => (!x ? '0' : Math.abs(x) < 1e-6 ? x.toFixed(12).replace(/0+$/, '') : String(+x.toPrecision(12))).replace('.', ',');
   const money = x => nf.format(x) + '\u00a0zł';
   const num = x => (x > 0 && x < 0.001 ? raw(x) : qf.format(x));
   const unitLabel = u => (u === 'szt' ? 'szt.' : u);
@@ -112,6 +112,7 @@
   const sunday = d => addDays(monday(d), 6);
   // Zapasy: stock[id] = { pid, place, qty, unit, exp, day, at, cut, end }. qty to stan z dnia `day`; posiłki z planu od tego dnia same go zmniejszają.
   // end: wpis zamknięty (skończył się albo poprawiono ilość), zostaje tylko po to, żeby minione dni na liście zakupów się nie zmieniły.
+  // ate: we wpisie zamkniętym, ile z niego poszło na które dzisiejsze posiłki, już zjedzone: { numer posiłku: ilość }.
   // cut: zakupy odhaczone przed tą chwilą są już w tym wpisie, więc nie liczą się drugi raz.
   const PLACES = [{ id: 'lodowka', name: 'Lodówka', where: 'w lodówce' }, { id: 'zamrazarka', name: 'Zamrażarka', where: 'w zamrażarce' }];
   const batchTime = b => parseInt(b, 36) || 0; // numer zakupu zaczyna się od czasu
@@ -232,6 +233,15 @@
 
   // ---- zapasy i doradca ----
   const lastPlanned = days => { let m = ''; for (const [d, x] of days) if (d > m && x.meals.length) m = d; return m; };
+  // Dzisiejsze posiłki z tym produktem, bez tego, co jest już oznaczone jako zjedzone. q: ile jeszcze pójdzie.
+  function mealsLeft(pid, today, D) {
+    const done = {};
+    for (const [, s] of D.stock) if (s.pid === pid && s.ate) for (const [id, q] of Object.entries(s.ate)) done[id] = (done[id] || 0) + q;
+    return (D.days.get(today)?.meals || []).filter(m => D.recipes.has(m.rid)).map(m => { const need = buildNeeds([m], D.recipes, D.products).get(pid)?.need || 0; return { id: m.id, name: D.recipes.get(m.rid).name, need, q: need - (done[m.id] || 0) }; })
+      .filter(m => m.q > EPS * Math.max(1, m.need));
+  }
+  // Dzieli zjedzoną ilość między posiłki, po kolei.
+  function splitEaten(q, meals) { const out = {}; for (const m of meals) { const x = Math.min(q, m.q); if (x > EPS) out[m.id] = x; q -= x; } return out; }
   // Stan zapasów na dziś. now: ile jest teraz, free: ile zostanie po posiłkach z planu, next: posiłki, które z tego skorzystają.
   function stockState(today, D) {
     const last = lastPlanned(D.days), out = [];
@@ -239,7 +249,7 @@
       if (!r.st.length) continue;
       for (const s of r.st) {
         if (s.end) continue;
-        const past = s.uses.filter(u => u.d < today).reduce((n, u) => n + u.q, 0), next = s.uses.filter(u => u.d >= today);
+        const past = s.uses.filter(u => u.d < today).reduce((n, u) => n + u.q, 0), next = s.uses.filter(u => u.d >= today).map(u => { const l = u.d === today ? mealsLeft(pid, today, D) : []; return l.length ? { ...u, names: [...new Set(l.map(m => m.name))] } : u; });
         const zero = x => (x <= EPS * Math.max(1, s.base) ? 0 : x);
         out.push({ ...s, pid, p: r.p, dim: r.dim, past, now: s.base === null ? null : zero(s.base - past), free: zero(s.left), next, late: !!s.exp && s.exp < today });
       }
@@ -351,7 +361,8 @@
       if (!x || !ID.test(x.pid) || !PLACES.some(p => p.id === x.place) || !UNITS[x.unit] || !isDate(x.day)) return null;
       const end = isDate(x.end) ? x.end : null, t = v => (pos(v) ? v : 0);
       if (!pos(x.qty) && x.qty !== 0) return null;
-      return { pid: x.pid, place: x.place, qty: x.qty, unit: x.unit, exp: isDate(x.exp) ? x.exp : null, day: x.day, at: t(x.at), cut: t(x.cut), end, u: +x.u || 0 };
+      const ate = Object.fromEntries(Object.entries((end && x.ate) || {}).filter(([k, v]) => ID.test(k) && pos(v)));
+      return { pid: x.pid, place: x.place, qty: x.qty, unit: x.unit, exp: isDate(x.exp) ? x.exp : null, day: x.day, at: t(x.at), cut: t(x.cut), end, ...(Object.keys(ate).length && { ate }), u: +x.u || 0 };
     },
     lists(x, id) {
       const [a, b] = String(id).split('_');
@@ -409,7 +420,7 @@
     return Object.keys(items).length || manual.length ? { items, manual, u } : null;
   }
 
-  const api = { PLACES, allocate, stockState, todayUse, openPurchase, advisor, sunday, daysTo: span, merge, raw, CATS, DEPTS, UNITS, COLS, round2, parseNum, money, num, unitLabel, qty, plural, portions, dimOf, packBase, toBase, packLabel, ingCost, recipeCost, mealsCost,
+  const api = { PLACES, allocate, stockState, mealsLeft, splitEaten, todayUse, openPurchase, advisor, sunday, daysTo: span, merge, raw, CATS, DEPTS, UNITS, COLS, round2, parseNum, money, num, unitLabel, qty, plural, portions, dimOf, packBase, toBase, packLabel, ingCost, recipeCost, mealsCost,
     buildNeeds, shopList, buyParts, dayKey, bare, packsFor, iso, dt, addDays, monday, addMonths, monthRange, range, isDate, clean, readBackup };
   if (typeof module !== 'undefined') module.exports = api; else root.Core = api;
 })(typeof window !== 'undefined' ? window : globalThis);

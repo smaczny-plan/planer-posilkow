@@ -225,3 +225,12 @@ t('kupione na jeden dzień, wpisane mniej: zostaje ślad zakupu', () => {
   const w = world({ r: rec([i('jaja', 5, 'szt')]) }, { [D0]: [['r', 4]] }); for (const [d, part] of C.buyParts(one(w, 'jaja', D0), bid(T0), D0, D0)) w.day(d).jaja = { home: false, parts: [part] };
   withStock(w, { s: { pid: 'jaja', qty: 3, unit: 'szt', cut: T0 + 5 } }); const x = one(w, 'jaja', D0); a.equal(x.short, 2); a.equal(x.partial, true); a.equal(x.have, 10);
 });
+t('zjedzony posiłek jest pamiętany i nie odejmuje się drugi raz', () => {
+  const w = world({ r: rec([i('mleko', 500, 'ml')]), q: rec([i('mleko', 400, 'ml')]) }, { [D0]: [['r', 4], ['q', 4]] }); w.days.get(D0).meals.forEach((m, n) => { m.id = 'm' + n; });
+  withStock(w, { s: { pid: 'mleko', qty: 1, unit: 'l' } }); a.deepEqual(C.mealsLeft('mleko', D0, w).map(m => m.q), [500, 400]);
+  a.deepEqual(C.splitEaten(500, C.mealsLeft('mleko', D0, w)), { m0: 500 });
+  w.stock.set('z', C.clean.stock(st({ pid: 'mleko', qty: 300, unit: 'ml', end: '2026-12-22', ate: { m0: 300, 'zły klucz!': 1 } }))); a.deepEqual(w.stock.get('z').ate, { m0: 300 });
+  a.deepEqual(C.mealsLeft('mleko', D0, w).map(m => m.q), [200, 400]); // drugi karton pokryje resztę
+  w.stock.set('z', C.clean.stock(st({ pid: 'mleko', qty: 500, unit: 'ml', end: '2026-12-22', ate: { m0: 500 } })));
+  a.deepEqual(C.mealsLeft('mleko', D0, w).map(m => m.id), ['m1']); const x = C.stockState(D0, w)[0]; a.equal(x.now, 1000); a.equal(x.free, 600); a.equal(C.raw(0), '0');
+});
