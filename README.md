@@ -13,7 +13,7 @@ Aplikacja pokazuje dwie kwoty: koszt posiłków (zużyte składniki) i koszt zak
 
 Pobierz projekt (Code → Download ZIP), rozpakuj go i otwórz `app/index.html` w przeglądarce. Dane zapisują się tylko w tej przeglądarce, więc co jakiś czas użyj przycisku „Kopia danych”.
 
-Zapis wspólny dla telefonu i komputera działa tylko w wersji umieszczonej na claude.ai. Pod zwykłym adresem w internecie, np. na GitHub Pages, aplikacja w tej postaci nie zapisze danych.
+Aplikacja działa też w internecie: https://smaczny-plan.github.io/planer-posilkow/app/. Dane zapisują się tam osobno w każdej przeglądarce, więc telefon i komputer mają osobne plany. Przenieść je można przez „Kopię danych”.
 
 ## Dla programistów
 
