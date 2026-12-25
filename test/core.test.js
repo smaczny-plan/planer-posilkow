@@ -256,3 +256,11 @@ t('zapis kilku dni przechodzi przez kopię, złe wartości odpadają', () => {
   const c = x => C.clean.days({ meals: [{ id: 'a', rid: 'r', cat: 'deser', servings: 2, more: x }] }, D0).meals[0].more;
   a.deepEqual(c([3, 1, 1, 0, 7, 1.5, 'x']), [1, 3]); a.equal(c([]), undefined); a.equal(c('zle'), undefined); a.equal(c(undefined), undefined);
 });
+t('to samo gotowanie podzielone na więcej dni nie zmienia zakupów ani zapasów', () => {
+  for (const [s, n] of [[2, 5], [4, 1], [1.5, 3], [1, 6]]) for (let k = n + 1; k <= 7; k++) {
+    const w = world({ r: rec([i('mleko', 500, 'ml'), i('jaja', 3, 'szt')], 3) }, { [D0]: [['r', s]] }), more = x => Array.from({ length: x - 1 }, (_, j) => j + 1);
+    const m = cook(w, D0, more(n)); withStock(w, { s: { pid: 'mleko', qty: 400, unit: 'ml' } }); w.buy('mleko', D0); w.buy('jaja', D0); const x = w.see(D0, SUN).totals, y = C.stockState(D0, w)[0].free;
+    m.more = more(k); m.servings = (s * n) / k; w.days.set(D0, C.clean.days(JSON.parse(JSON.stringify(w.days.get(D0))), D0));
+    a.deepEqual(w.see(D0, SUN).totals, x); a.ok(Math.abs(C.stockState(D0, w)[0].free - y) < 1e-6); a.equal(w.see(D0, SUN).items.filter(q => !q.bought).length, 0);
+  }
+});
