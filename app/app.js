@@ -115,7 +115,7 @@
   }
   const mealBtn = (d, m) => {
     const r = D.recipes.get(m.rid), c = C.recipeCost(r, m.servings, D.products);
-    return `<button class="meal" id="m-${m.id}-${d}" data-a="meal" data-d="${m.cook}" data-on="${d}" data-id="${m.id}"><span>${esc(r.name)}<small>${portions(m.servings)} · ${money(c.sum)}${c.missing.length ? ' · niepełna' : ''}</small>${m.cook !== d ? `<small>ugotowane: ${dWk(m.cook)} ${dShort(m.cook)}</small>` : m.more ? `<small>gotujesz na ${C.times(m)} dni</small>` : ''}</span></button>`;
+    return `<button class="meal" id="m-${m.id}-${d}" data-a="meal" data-d="${m.cook}" data-on="${d}" data-id="${m.id}"><span>${esc(r.name)}<small>${portions(m.servings)} · ${money(c.sum)}${c.missing.length ? ' · niepełna' : ''}</small>${m.cook !== d ? `<small>z gotowania: ${dWk(m.cook)} ${dShort(m.cook)}</small>` : m.more ? `<small>gotujesz na ${C.times(m)} dni</small>` : ''}</span></button>`;
   };
   const slot = (d, c, big) => {
     const ms = dayMeals(d).filter(m => m.cat === c.id);
@@ -505,12 +505,12 @@
   function mealSheet(date, m, isNew, free = !isNew, on = date) { // free: można wybrać dzień i kategorię, on: dzień, z którego otwarto posiłek
     let rid = m.rid, more = [...(m.more || [])];
     const d = sheet(isNew ? 'Dodaj do planu' : 'Posiłek w planie', `<div class="panel"><h3 id="mrn"></h3><div class="row" style="margin-top:8px"><button id="mch">Zmień posiłek</button><button id="msee">Zobacz składniki</button></div></div>
-      ${on !== date ? `<p class="hint">Ugotowane: ${dLong(date)}. Zmiany dotyczą całego gotowania.</p>` : ''}<div><b>Liczba porcji na dzień</b>${stepper(m.servings)}</div>
+      ${on !== date ? `<p class="hint">Z gotowania: ${dLong(date)}. Zmiany dotyczą wszystkich dni.</p>` : ''}<div><b>Liczba porcji na dzień</b>${stepper(m.servings)}</div>
       ${!free ? '' : `<div class="two"><label><span id="mdl">Dzień</span><input type="date" id="mdt" value="${date}"></label><label>Kategoria<select id="mcat">${CATS.map(c => `<option value="${c.id}"${c.id === m.cat ? ' selected' : ''}>${c.name}</option>`).join('')}</select></label></div>${isNew ? '' : '<p class="hint">Zmień dzień lub kategorię, żeby przenieść posiłek.</p>'}`}
       <div><b>Zjesz to też w inne dni?</b><p class="hint" id="mhint">Gotujesz raz. Zaznacz dni, na które ma wystarczyć.</p><div class="chips days" id="mmore" style="margin-top:6px"></div><p class="hint" id="mbusy"></p></div>
       <div class="panel" id="mcost"></div>`, `<p class="err grow" style="flex-basis:100%" role="alert"></p>${isNew ? '<button data-close>Anuluj</button>' : '<button class="del" id="mdel">Usuń z planu</button>'}<button class="pri" id="mok">${isNew ? 'Dodaj do planu' : 'Zapisz'}</button>`, { enter: true, dirty: () => state() !== start });
     const state = () => [rid, $('#serv', d).value, $('#mdt', d)?.value, $('#mcat', d)?.value, more].join('|'), start = state();
-    const draw = () => { const r = D.recipes.get(rid), s = parseNum($('#serv', d).value); $('#mrn', d).textContent = r.name; if (!(s > 0)) { $('#mcost', d).textContent = 'Podaj liczbę porcji.'; return; } const n = more.length + 1, c = C.recipeCost(r, s * n, D.products); $('#mcost', d).innerHTML = `<span class="hint">${n > 1 ? `Całe gotowanie: ${portions(C.round2(s * n))} (${n} dni po ${num(s)})` : `Koszt posiłku, ${portions(s)}`}</span><h3 class="num">${money(c.sum)}${c.missing.length ? ' <span class="tag w">niepełny</span>' : ''}</h3>${n > 1 ? `<p class="hint">Jeden dzień: <span class="num">${money(C.recipeCost(r, s, D.products).sum)}</span>. Składniki będą na liście zakupów w dniu gotowania.</p>` : ''}${advFor(r, s * n)}`; };
+    const draw = () => { const r = D.recipes.get(rid), s = parseNum($('#serv', d).value); $('#mrn', d).textContent = r.name; if (!(s > 0)) { $('#mcost', d).textContent = 'Podaj liczbę porcji.'; return; } const n = more.length + 1, c = C.recipeCost(r, s * n, D.products); $('#mcost', d).innerHTML = `<span class="hint">${n > 1 ? `Całe gotowanie: ${portions(C.round2(s * n))} (${n} dni po ${num(s)})` : `Koszt posiłku, ${portions(s)}`}</span><h3 class="num">${money(c.sum)}${c.missing.length ? ' <span class="tag w">niepełny</span>' : ''}</h3>${n > 1 ? `<p class="hint">Jeden dzień: <span class="num">${money(C.recipeCost(r, s, D.products).sum)}</span>.${($('#mdt', d)?.value || date) >= today() ? ' Składniki będą na liście zakupów w dniu gotowania.' : ''}</p>` : ''}${advFor(r, s * n)}`; };
     const drawDays = () => {
       if ($('#mdl', d)) $('#mdl', d).textContent = more.length ? 'Dzień gotowania' : 'Dzień';
       const t = $('#mdt', d)?.value || date, k = $('#mcat', d)?.value || m.cat, ok = C.isDate(t); $('#mmore', d).hidden = !ok; if (!ok) { $('#mbusy', d).textContent = ''; return; }
@@ -528,23 +528,27 @@
     $('#mch', d).onclick = () => pickRecipe($('#mdt', d)?.value || date, $('#mcat', d)?.value || m.cat, x => { rid = x; draw(); });
     $('#msee', d).onclick = () => { const s = parseNum($('#serv', d).value); recipeSheet(rid, s > 0 ? C.round2(s * (more.length + 1)) : 0, true); };
     const undoAll = () => { const a = snapDays(), b = snapStock(); return () => { a(); b(); }; };
-    // Gotowanie z minionego dnia: składniki są już zużyte, więc zmiana kolejnych dni nie oddaje ich do lodówki.
+    // Gotowanie z minionego dnia: składniki są już zużyte, więc usunięcie dni nie oddaje ich do lodówki. Dopisane dni liczą się normalnie.
     const keepUsed = () => { const r = D.recipes.get(m.rid); if (date < today() && m.more && r) settle(r.ingredients.map(i => i.pid)); };
     if (!isNew) $('#mdel', d).onclick = async () => {
-      const one = on !== date && await ask('Usunąć z planu?', `<p>Ten posiłek jest ugotowany na kilka dni: ${C.eatDates(m, date).map(e => `${dWk(e)} ${dShort(e)}`).join(', ')}.</p>`, [['Zostaw', 0], ['Wszystkie dni', 1, 'del'], [`Tylko ${dWk(on)} ${dShort(on)}`, 2, 'pri']]); if (one === 0) return;
-      const undo = undoAll(); keepUsed(); const x = one === 2 ? C.onlyDates(m, date, e => e !== on)?.m : null;
-      saveDay(date, D.days.get(date).meals.flatMap(y => (y.id !== m.id ? [y] : x ? [x] : []))); d.close(); render(); toast(m.more && !x ? 'Usunięto z planu ze wszystkich dni' : 'Usunięto z planu', undo); };
+      // „Tylko ten dzień” z dnia gotowania: gotowanie przechodzi na następny zaznaczony dzień. Minionego gotowania nie da się przesunąć.
+      const can = on !== date || date >= today(), txt = `${dWk(on)} ${dShort(on)}`;
+      const one = m.more ? await ask('Usunąć z planu?', `<p>Ten posiłek jest na kilka dni: ${C.eatDates(m, date).map(e => `${dWk(e)} ${dShort(e)}`).join(', ')}.</p>${on === date && can ? `<p>Jeśli usuniesz tylko ${txt}, gotowanie przejdzie na: ${dLong(addDays(date, m.more[0]))}.</p>` : ''}`, [['Zostaw', 0], ['Wszystkie dni', 1, 'del'], ...(can ? [[`Tylko ${txt}`, 2, 'pri']] : [])]) : 1;
+      if (!one) return;
+      const undo = undoAll(), used = date < today() && m.more && D.recipes.get(m.rid)?.ingredients.some(i => stockOf(i.pid).length); keepUsed(); const x = one === 2 ? C.onlyDates(m, date, e => e !== on) : null;
+      saveDay(date, D.days.get(date).meals.flatMap(y => (y.id !== m.id ? [y] : x?.d === date ? [x.m] : []))); if (x && x.d !== date) addMeal(x.d, x.m);
+      d.close(); render(); toast((m.more && !x ? 'Usunięto z planu ze wszystkich dni.' : 'Usunięto z planu.') + (used ? ' Zużyte składniki nie wracają do lodówki.' : ''), undo); };
     $('#mok', d).onclick = () => {
       const s = parseNum($('#serv', d).value), to = free ? $('#mdt', d).value : date, c = free ? $('#mcat', d).value : m.cat;
       if (!(s > 0)) { $('.err', d).textContent = 'Podaj liczbę porcji większą od zera.'; return; }
       if (!C.isDate(to)) { $('.err', d).textContent = 'Wybierz dzień.'; return; }
       if (!D.recipes.has(rid)) { $('.err', d).textContent = 'Ta propozycja została usunięta. Wybierz inną.'; return; }
       if (isNew) date = to;
-      const x = { id: m.id, rid, cat: c, servings: s, ...(more.length && { more }) }, undo = undoAll(); if (!isNew && to === date && rid === m.rid && s === m.servings && String(more) !== String(m.more || [])) keepUsed();
+      const x = { id: m.id, rid, cat: c, servings: s, ...(more.length && { more }) }, undo = undoAll(); if (!isNew && to === date && rid === m.rid && s === m.servings && more.length < (m.more?.length || 0)) keepUsed();
       const cur = D.days.get(date)?.meals || [];
       if (to === date) saveDay(date, cur.some(y => y.id === m.id) ? cur.map(y => (y.id === m.id ? x : y)) : [...cur, x]);
       else { saveDay(to, [...(D.days.get(to)?.meals || []), x]); saveDay(date, cur.filter(y => y.id !== m.id)); }
-      d.close(); if (to !== date || isNew) ui.date = ui.sdate = to; render(); toast(to !== date ? `Przeniesiono: ${dLong(to)}` : isNew ? (D.recipes.get(rid).ingredients.length ? `Dodano: ${more.length ? `${C.times(x)} dni od ${dShort(to)}` : dShort(to)}. ${D.stock.size ? 'Czego nie masz, jest' : 'Składniki są'} na liście zakupów.` : 'Dodano do planu, ale ten posiłek nie ma jeszcze składników.') : 'Zapisano', to !== date ? () => { undo(); ui.date = date; } : isNew ? undo : null);
+      d.close(); if (to !== date || isNew) ui.date = ui.sdate = to; render(); toast(to !== date ? `Przeniesiono: ${dLong(to)}` : isNew ? (D.recipes.get(rid).ingredients.length ? `Dodano: ${more.length ? `${C.times(x)} dni od ${dShort(to)}` : dShort(to)}. ${D.stock.size ? 'Czego nie masz, jest' : 'Składniki są'} na liście zakupów.` : 'Dodano do planu, ale ten posiłek nie ma jeszcze składników.') : 'Zapisano', to !== date ? () => { undo(); ui.date = date; } : undo);
     };
   }
   const addMeal = (d, m) => saveDay(d, [...(D.days.get(d)?.meals || []), m]);
