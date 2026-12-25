@@ -334,3 +334,12 @@ t('los: zaznaczenie części w tygodniu nigdy nie zmienia tego, ile jest teraz n
     a.ok(Math.abs(C.stockState(D2, w)[0].now - now) < 1e-6, 'stan ' + k); a.ok(Math.abs(one(w, 'mleko', D0, SUN).short - (o.open - q)) < 1e-6, 'brak ' + k);
   }
 });
+t('zaznaczone „mam w domu” trzyma się starego zapasu, gdy zakup trafi do lodówki', () => {
+  for (const exp of [null, D3]) for (const all of [false, true]) {
+    const w = withStock(world({ r: rec([i('maka', 600, 'g')]) }, { [D1]: [['r', 4]] }), { z: { pid: 'maka', place: 'zamrazarka', qty: all ? 600 : 400, unit: 'g' } }), k = C.dayKey(D1);
+    w.day(D1).maka = all ? { home: true, parts: [], ht: T0 + 1000 } : { home: false, parts: [], hq: 400, hd: 'm', ht: T0 + 1000 };
+    if (!all) for (const [, p] of C.buyParts(one(w, 'maka', D1), (T0 + 2000).toString(36) + '-x', D1, D1)) w.day(D1).maka.parts.push(p);
+    w.stock.set('n', st({ pid: 'maka', qty: 500, unit: 'g', exp, at: T0 + 3000, cut: all ? 0 : T0 + 3000 })); w.lists.set(k, C.clean.lists(JSON.parse(JSON.stringify(w.lists.get(k))), k));
+    const s = (d, id) => C.stockState(d, w).find(x => x.id === id); a.equal(s(D0, 'z').shown, 0); a.equal(s(D0, 'n').free, all ? 500 : 300); a.equal(s(D2, 'z').now, 0); a.equal(s(D2, 'n').now, all ? 500 : 300); a.equal(one(w, 'maka', D1).short, 0);
+  }
+});

@@ -67,7 +67,7 @@
   document.addEventListener('click', e => { if (e.isTrusted && e.detail > 0 && performance.now() - closedAt < 350 && !e.target.closest('dialog, #toast')) { e.preventDefault(); e.stopPropagation(); } }, true);
   function sheet(title, body, foot, opt = {}) {
     const d = document.createElement('dialog');
-    d.innerHTML = `<header><h2>${esc(title)}</h2><button class="ico" data-close aria-label="Zamknij">×</button></header><div class="body">${body}</div>${foot ? `<footer>${foot}</footer>` : ''}`;
+    d.innerHTML = `<header><h2>${esc(title)}</h2><button class="ico" data-close aria-label="Zamknij">×</button></header><div class="body">${noDbl(body)}</div>${foot ? `<footer>${foot}</footer>` : ''}`;
     d.setAttribute('aria-label', title); if (opt.cls) d.className = opt.cls;
     if (opt.enter) d.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('input:not([type=checkbox],[type=date])')) { e.preventDefault(); if (!e.repeat) $('footer .pri', d).click(); } });
     d.tryClose = async () => { if (!opt.dirty || !opt.dirty() || await ask('Porzucić zmiany?', '<p>Wpisane zmiany nie zostały zapisane.</p>', [['Porzuć zmiany', 1, 'del'], ['Wróć do edycji', 0, 'pri']])) d.close(); else last?.isConnected && last.focus(); };
@@ -90,8 +90,10 @@
     });
   }
   let toastT;
+  const noDbl = s => s.replace(/szt\.(<\/b>)?\./g, 'szt.$1'); // bez podwójnej kropki po „szt.”
+  const hush = () => { const t = $('#toast'); if (t.matches(':popover-open')) t.hidePopover(); }; // nowa czynność unieważnia „Cofnij” poprzedniej
   function toast(text, undo, label = 'Cofnij') {
-    const t = $('#toast'); clearTimeout(toastT);
+    text = noDbl(text); const t = $('#toast'); clearTimeout(toastT);
     if (t.matches(':popover-open')) t.hidePopover();
     t.innerHTML = `<span>${esc(text)}</span>${undo ? `<button>${label}</button>` : ''}`;
     if (undo) $('button', t).onclick = () => { t.hidePopover(); undo(); render(); };
@@ -564,7 +566,7 @@
     const draw = () => { const r = D.recipes.get(rid), can = canLeft(), lock = can && left, inp = $('#serv', d); if (typed !== null) { inp.value = typed; typed = null; } const s = perDay(); $('#mleft', d).hidden = !can;
       if (lock) { typed = inp.value; inp.value = raw(C.round2(s)); } $$('input, button', $('#mserv', d)).forEach(x => { x.disabled = lock; });
       if (can) { $$('[name=mleft]', d).forEach(x => { x.checked = (x.value === '1') === left; }); $('#mleftn', d).textContent = left ? `Na dzień wypada ${portions(C.round2(s))}. Lista zakupów i lodówka się nie zmienią.` : 'Brakujące składniki trafią na listę zakupów.' + (date < today() && D.stock.size ? ' Sprawdź potem ilości w lodówce.' : ''); }
-      $('#mrn', d).textContent = r.name; $('#mhint', d).textContent = r.ready ? 'Zaznacz dni, na które ma wystarczyć. Wszystkie porcje zejdą ze stanu pierwszego dnia.' : 'Gotujesz raz. Zaznacz dni, na które ma wystarczyć.'; if (!(s > 0)) { $('#mcost', d).textContent = 'Podaj liczbę porcji.'; return; } const n = more.length + 1, c = C.recipeCost(r, s * n, D.products); $('#mcost', d).innerHTML = `<span class="hint">${n > 1 ? `<b style="color:var(--ink)">${r.ready ? 'Razem' : 'Całe gotowanie'}: ${portions(C.round2(s * n))}</b> (${n} dni po ${num(C.round2(s))})` : `Koszt posiłku, ${portions(s)}`}</span><h3 class="num">${money(c.sum)}${c.missing.length ? ' <span class="tag w">niepełny</span>' : ''}</h3>${n > 1 ? `<p class="hint">Jeden dzień: <span class="num">${money(C.recipeCost(r, s, D.products).sum)}</span>.${($('#mdt', d)?.value || date) >= today() && !lock && !r.ready ? ' Składniki będą na liście zakupów w dniu gotowania.' : ''}</p>` : ''}${advFor(r, s * n)}`; };
+      $('#mrn', d).textContent = r.name; $('#mhint', d).textContent = r.ready ? 'Zaznacz dni, na które ma wystarczyć. Wszystkie porcje zejdą ze stanu pierwszego dnia.' : 'Gotujesz raz. Zaznacz dni, na które ma wystarczyć.'; if (!(s > 0)) { $('#mcost', d).textContent = 'Podaj liczbę porcji.'; return; } const n = more.length + 1, c = C.recipeCost(r, s * n, D.products); $('#mcost', d).innerHTML = `<span class="hint">${n > 1 ? `<b style="color:var(--ink)">${r.ready ? 'Razem' : 'Całe gotowanie'}: ${portions(C.round2(s * n))}</b> (${n} dni po ${num(C.round2(s))})` : `Koszt posiłku, ${portions(s)}`}</span><h3 class="num">${!c.sum && c.missing.length ? '<span class="tag w">brak ceny</span>' : money(c.sum) + (c.missing.length ? ' <span class="tag w">niepełny</span>' : '')}</h3>${n > 1 ? `<p class="hint">Jeden dzień: <span class="num">${money(C.recipeCost(r, s, D.products).sum)}</span>.${($('#mdt', d)?.value || date) >= today() && !lock && !r.ready ? ' Składniki będą na liście zakupów w dniu gotowania.' : ''}</p>` : ''}${advFor(r, s * n)}`; };
     const drawDays = () => {
       if ($('#mdl', d)) $('#mdl', d).textContent = more.length ? (D.recipes.get(rid)?.ready ? 'Pierwszy dzień' : 'Dzień gotowania') : 'Dzień';
       const t = $('#mdt', d)?.value || date, k = $('#mcat', d)?.value || m.cat, ok = C.isDate(t); $('#mmore', d).hidden = !ok; if (!ok) { $('#mbusy', d).textContent = ''; return; }
@@ -575,7 +577,7 @@
     $('#mmore', d).onclick = e => { const b = e.target.closest('button'); if (!b) return; const n = +b.dataset.n; more = more.includes(n) ? more.filter(x => x !== n) : [...more, n].sort((x, y) => x - y); drawDays(); $('#mm-' + n, d).focus(); draw(); };
     const advs = {}, advFor = (r, s) => { // co z zapasów pójdzie na ten posiłek
       const t = $('#mdt', d)?.value || date; if (!isNew || !D.stock.size || !C.isDate(t) || t < today()) return '';
-      const x = (advs[t] ??= C.advisor(t, today(), D))(r, s); if (r.ready) { const n = x.used.reduce((m, u) => m + u.q, 0), i = r.ingredients[0], p = D.products.get(i?.pid), need = p && C.toBase(p, (i.qty * s) / r.servings, i.unit); if (need) return `<p class="ready"><b>${n >= need - 1e-6 ? `Masz w zapasach. Zejdzie ze stanu ${qty(need, C.dimOf(p))}.` : `${n > 0 ? `W zapasach masz wolne tylko ${qty(n, C.dimOf(p))}` : 'Nie masz tego w zapasach na ten dzień'}. Na listę zakupów trafi jeszcze: ${qty(need - n, C.dimOf(p))}.`}</b></p>`; } return x.used.length || x.unsure.length ? `<div style="margin-top:6px">${advLines(x, 99)}${x.unsure.map(u => `<button type="button" class="link sm" data-w="${u.pid}">Popraw produkt: ${esc(u.name)}</button>`).join('')}</div>` : ''; };
+      const x = (advs[t] ??= C.advisor(t, today(), D))(r, s); if (r.ready) { const n = x.used.reduce((m, u) => m + u.q, 0), i = r.ingredients[0], p = D.products.get(i?.pid), need = p && C.toBase(p, (i.qty * s) / r.servings, i.unit); if (need) return noDbl(`<p class="ready"><b>${n >= need - 1e-6 ? `Masz w zapasach. Zejdzie ze stanu ${qty(need, C.dimOf(p))}.` : `${n > 0 ? `W zapasach masz wolne tylko ${qty(n, C.dimOf(p))}` : 'Nie masz tego w zapasach na ten dzień'}. Na listę zakupów trafi jeszcze: ${qty(need - n, C.dimOf(p))}.`}</b></p>`); } return x.used.length || x.unsure.length ? `<div style="margin-top:6px">${advLines(x, 99)}${x.unsure.map(u => `<button type="button" class="link sm" data-w="${u.pid}">Popraw produkt: ${esc(u.name)}</button>`).join('')}</div>` : ''; };
     $('#mcost', d).onclick = e => { const b = e.target.closest('[data-w]'); if (b) productForm(b.dataset.w, {}, () => { for (const k in advs) delete advs[k]; draw(); }); };
     draw(); drawDays(); wireStep(d, draw); $('#mleft', d).onchange = e => { left = e.target.value === '1'; draw(); }; if ($('#mdt', d)) { $('#mdt', d).oninput = () => { drawDays(); draw(); }; $('#mcat', d).onchange = drawDays; }
     $('#mch', d).onclick = () => pickRecipe($('#mdt', d)?.value || date, $('#mcat', d)?.value || m.cat, x => { rid = x; draw(); drawDays(); });
@@ -700,7 +702,7 @@
   // „Mam w domu”: całość jednym naciśnięciem albo część wpisana w oknie. To, co jest w spisie lodówki i zamrażarki, schodzi ze stanu od razu.
   const homeOff = it => { const [a0, b] = period(), t = today(), a = a0 < t && it.cells.some(c => c.n && c.d >= t) ? t : a0; // minionych dni nie cofa
     for (const [k, l] of [...D.lists]) { const [x, y] = k.split('_'), o = l.items[it.id]; if ((o?.home || o?.hq !== undefined) && x <= b && y >= a) editIn(it, k, s => { s.home = false; delete s.hq; delete s.hd; delete s.ht; }); } };
-  const homeAll = it => { for (const c of it.act) editIn(it, C.dayKey(c.d), s => { s.home = true; delete s.hq; delete s.hd; delete s.ht; }); };
+  const homeAll = it => { for (const c of it.act) editIn(it, C.dayKey(c.d), s => { s.home = true; delete s.hq; delete s.hd; s.ht = Date.now(); }); };
   function homePart(it, q) {
     homeOff(it); const now = findItem(it.id); if (!now || (!q && !now.got)) return;
     for (const [d, x] of C.splitHome(now, q, today())) editIn(now, C.dayKey(d), s => { s.hq = x; s.hd = now.dim; s.ht = Date.now(); });
@@ -732,7 +734,7 @@
     const note = () => {
       const q = parseNum(h.value) ?? 0; if (!(q >= 0)) { $('#hn', d).textContent = ''; return; }
       const left = Math.max(0, it.open - q), packed = !left ? 0 : p.byWeight || C.bare(p) ? left : C.packsFor(p, left) * C.packBase(p), drop = Math.min(q, own, it.open);
-      $('#hn', d).innerHTML = `${left > 1e-6 ? `W sklepie: <b>${p.byWeight || C.bare(p) || it.dim === 'p' ? qty(left, it.dim) : `${C.packsFor(p, left)}\u00a0opak. × ${C.packLabel(p)}`}</b>${p.price === null ? ', brak ceny' : `, ${money(C.buyCost(p, packed))}`}.` : 'Nic nie trzeba kupować.'}${drop > 1e-6 ? ` Ze stanu zejdzie ${qty(drop, it.dim)}.` : ''}`;
+      $('#hn', d).innerHTML = noDbl(`${left > 1e-6 ? `W sklepie: <b>${p.byWeight || C.bare(p) || it.dim === 'p' ? qty(left, it.dim) : `${C.packsFor(p, left)}\u00a0opak. × ${C.packLabel(p)}`}</b>${p.price === null ? ', brak ceny' : `, ${money(C.buyCost(p, packed))}`}.` : 'Nic nie trzeba kupować.'}${drop > 1e-6 ? ` Ze stanu zejdzie ${qty(drop, it.dim)}.` : ''}`);
     };
     const link = (from, to) => { from.oninput = () => { err(''); const q = parseNum(from.value) ?? 0; if (q >= 0) to.value = f(Math.max(0, it.open - q)); note(); }; };
     link(h, buy); link(buy, h); note();
@@ -860,7 +862,7 @@
     'load-samples': loadSamples, 'del-samples': delSamples, data: dataSheet, range: rangeSheet, price: b => priceSheet(b.dataset.id), 'add-manual': () => manualSheet(), 'edit-manual': b => manualSheet(b.dataset.id, b.dataset.key),
     unbuy(b) { unbuyItem(b.dataset.id); render(); },
     home(b) { if (b.dataset.k === 'manual') editManual(b, m => { m.home = !m.home; m.bought = false; }); else homeItem(b.dataset.id); render(); },
-    buy(b) { if (b.dataset.k === 'manual') editManual(b, m => { m.bought = b.checked; m.home = false; }); else (b.checked ? buyItem : unbuyItem)(b.dataset.id); render(); }
+    buy(b) { if (b.dataset.k === 'manual') editManual(b, m => { m.bought = b.checked; m.home = false; }), hush(); else { hush(); (b.checked ? buyItem : unbuyItem)(b.dataset.id); } render(); }
   };
   // Odświeżenie: najpierw zapis zmian i pobranie nowej wersji plików, dopiero potem przeładowanie. Bez internetu strona zostaje.
   let turning = false;

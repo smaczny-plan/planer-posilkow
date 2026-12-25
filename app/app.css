@@ -188,3 +188,4 @@ input:disabled{opacity:.55}
 @media(max-width:699px){.places .group>.row{flex-wrap:nowrap;gap:6px}.places .group>.row button{font-size:14px;padding-inline:9px;white-space:nowrap}}
 .item.shut .hm[aria-pressed=false]{background:none;border-color:var(--line)}.item.shut .hm[aria-pressed=true]::before{content:"✓ "}
 .item.shut .n{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 8px}.item.shut .n small{margin-left:0}
+@media(max-width:359px){.places .group>.row{flex-wrap:wrap}.places .group>.row h3{flex:1 1 100%}}

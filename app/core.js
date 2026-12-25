@@ -159,7 +159,7 @@
       if (y < lo || x > hi) continue;
       if (s.parts.length && x >= lo) { const c = cell(pid, x); c.parts.push(...s.parts); c.s = s; }
       if (s.hq !== undefined && x >= lo && rows.get(pid)?.has(x)) Object.assign(rows.get(pid).get(x), { hq: s.hq, hd: s.hd, ht: s.ht });
-      if (s.home) for (const d of x === y ? [x] : range(x, y)) if (rows.get(pid)?.has(d)) rows.get(pid).get(d).home = true;
+      if (s.home) for (const d of x === y ? [x] : range(x, y)) if (rows.get(pid)?.has(d)) Object.assign(rows.get(pid).get(d), { home: true, ht: s.ht });
     }
     for (const pid of stockBy.keys()) if (!rows.has(pid)) rows.set(pid, new Map());
     for (const [pid, byDay] of rows) {
@@ -193,7 +193,9 @@
         // Po wpisaniu części resztę dnia pokrywa tylko to, co trafiło do spisu później: najpierw to, co kupione, potem reszta nowych wpisów.
         const later = s => s.at > (c.ht || 0) && usable(s, c.d), done = c.parts.reduce((n, x) => n + (cut(x, c.d) ? x.alloc : 0), 0);
         if (c.hq !== undefined && done > EPS) take(Math.min(c.lack, done), false, later);
-        if (mark > EPS) take(take(mark, true, s => usable(s, c.d)), true, s => usable({ ...s, exp: null }, c.d));
+        // Zaznaczone schodzi najpierw z tego, co było w spisie w chwili zaznaczenia, żeby późniejszy zakup nie zamienił się miejscami ze starym zapasem.
+        const old = s => !c.ht || s.end || s.at <= c.ht, any0 = s => usable({ ...s, exp: null }, c.d); let m = mark;
+        for (const ok of [s => old(s) && usable(s, c.d), s => old(s) && any0(s), s => usable(s, c.d), any0]) if (m > EPS) m = take(m, true, ok);
         if (!c.home) take(c.lack, false, c.hq === undefined ? s => usable(s, c.d) : later);
         // Dzień sprzed wpisania zapasu już minął, więc nie ma po co na niego dokupować.
         if (c.lack > 0 && st.some(s => s.day > c.d)) { c.gone = c.lack; c.lack = 0; }
@@ -414,7 +416,7 @@
         // Zapis z poprzedniej wersji: jedno odhaczenie na cały okres.
         if (s?.bought === true && !list.length) list.push({ b: 'dawne-' + a + '-' + b, have: nn(s.have), alloc: 0, spare: nn(s.have), dim: dimOk(s.dim), odd: true, from: a, to: b });
         const part = a === b && s?.home !== true && typeof s?.hq === 'number' && isFinite(s.hq) && s.hq >= 0 && dimOk(s.hd);
-        if (ID.test(k) && (s?.home || list.length || part)) items[k] = { home: s.home === true, ...(part && { hq: s.hq, hd: s.hd, ht: nn(s.ht) }), parts: list, name: str(s.name), dept: dept(s.dept) };
+        if (ID.test(k) && (s?.home || list.length || part)) items[k] = { home: s.home === true, ...(s.home === true && nn(s.ht) && { ht: s.ht }), ...(part && { hq: s.hq, hd: s.hd, ht: nn(s.ht) }), parts: list, name: str(s.name), dept: dept(s.dept) };
       }
       return { items, manual: (Array.isArray(x.manual) ? x.manual : []).filter(m => m && ID.test(m.id) && str(m.name).trim())
         .map(m => ({ id: m.id, name: str(m.name).trim(), dept: dept(m.dept), qty: pos(m.qty) ? m.qty : 1, price: price(m.price), bought: m.bought === true, home: m.home === true })), u: +x.u || 0 };
