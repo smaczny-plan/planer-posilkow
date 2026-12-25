@@ -174,3 +174,4 @@ html:not(.kb) dialog.pad>.body::after{content:"";display:block;height:45dvh}
 @media(max-height:559px){html dialog.pad>.body::after{display:none!important}dialog.typing>header{padding-block:4px}dialog.typing>footer{padding-block:6px}}
 html.kb dialog.typing>header{padding-block:4px}html.kb dialog.typing>footer{padding-block:6px}
 .chips.days{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}.chips.days[hidden]{display:none}.chips.days button{padding-inline:6px}
+input:disabled{opacity:.55}
