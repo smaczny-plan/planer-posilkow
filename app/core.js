@@ -133,6 +133,7 @@
   // Zapasy: stock[id] = { pid, place, qty, unit, exp, buy?, day, at, cut, end }. buy: data zakupu warzyw i owoców. qty to stan z dnia `day`; posiłki z planu od tego dnia same go zmniejszają.
   // end: wpis zamknięty (skończył się albo poprawiono ilość), zostaje tylko po to, żeby minione dni na liście zakupów się nie zmieniły.
   // ate: we wpisie zamkniętym, ile z niego poszło na które dzisiejsze posiłki, już zjedzone: { numer posiłku: ilość }.
+  // at: ostatnia zmiana ilości, born: chwila dodania wpisu, gdy ilość była potem poprawiana.
   // cut: zakupy odhaczone przed tą chwilą są już w tym wpisie, więc nie liczą się drugi raz.
   const PLACES = [{ id: 'lodowka', name: 'Lodówka', where: 'w lodówce' }, { id: 'zamrazarka', name: 'Zamrażarka', where: 'w zamrażarce' }];
   const batchTime = b => parseInt(b, 36) || 0; // numer zakupu zaczyna się od czasu
@@ -191,10 +192,10 @@
           return want;
         };
         // Po wpisaniu części resztę dnia pokrywa tylko to, co trafiło do spisu później: najpierw to, co kupione, potem reszta nowych wpisów.
-        const later = s => s.at > (c.ht || 0) && usable(s, c.d), done = c.parts.reduce((n, x) => n + (cut(x, c.d) ? x.alloc : 0), 0);
-        if (c.hq !== undefined && done > EPS) take(Math.min(c.lack, done), false, later);
+        const born = s => s.born || s.at, later = s => s.at > (c.ht || 0) && usable(s, c.d), done = c.parts.reduce((n, x) => n + (cut(x, c.d) ? x.alloc : 0), 0);
+        if (c.hq !== undefined && done > EPS) { const n = Math.min(c.lack, done); take(take(n, false, s => later(s) && born(s) > c.ht), false, later); }
         // Zaznaczone schodzi najpierw z tego, co było w spisie w chwili zaznaczenia, żeby późniejszy zakup nie zamienił się miejscami ze starym zapasem.
-        const old = s => !c.ht || s.end || s.at <= c.ht, any0 = s => usable({ ...s, exp: null }, c.d); let m = mark;
+        const old = s => !c.ht || s.end || born(s) <= c.ht, any0 = s => usable({ ...s, exp: null }, c.d); let m = mark;
         for (const ok of [s => old(s) && usable(s, c.d), s => old(s) && any0(s), s => usable(s, c.d), any0]) if (m > EPS) m = take(m, true, ok);
         if (!c.home) take(c.lack, false, c.hq === undefined ? s => usable(s, c.d) : later);
         // Dzień sprzed wpisania zapasu już minął, więc nie ma po co na niego dokupować.
@@ -403,7 +404,7 @@
       const end = isDate(x.end) ? x.end : null, t = v => (pos(v) ? v : 0);
       if (!pos(x.qty) && x.qty !== 0) return null;
       const ate = Object.fromEntries(Object.entries((end && x.ate) || {}).filter(([k, v]) => ID.test(k) && pos(v)));
-      return { pid: x.pid, place: x.place, qty: x.qty, unit: x.unit, exp: isDate(x.exp) ? x.exp : null, ...(isDate(x.buy) && { buy: x.buy }), day: x.day, at: t(x.at), cut: t(x.cut), end, ...(Object.keys(ate).length && { ate }), u: +x.u || 0 };
+      return { pid: x.pid, place: x.place, qty: x.qty, unit: x.unit, exp: isDate(x.exp) ? x.exp : null, ...(isDate(x.buy) && { buy: x.buy }), day: x.day, at: t(x.at), ...(t(x.born) && { born: x.born }), cut: t(x.cut), end, ...(Object.keys(ate).length && { ate }), u: +x.u || 0 };
     },
     lists(x, id) {
       const [a, b] = String(id).split('_');

@@ -474,7 +474,7 @@
         const eat = rows[0].eaten.length > 0, mod = changed() || eat, q0 = rows[0]; if (mod) q0.ate = (v => () => v)(q0.ate());
         settle([s.pid]); const cur = D.stock.get(id), i = rows[0]; if (!cur) { d.close(); return; }
         const x = { ...cur, place: $('#spl', d).value, exp: i.exp || null }; if (veg(i)) { if (i.buy) x.buy = i.buy; else delete x.buy; }
-        if (mod) { const own = changed(), p = D.products.get(i.pid); if (loose(i) && p.unit !== i.unit) Store.put('products', i.pid, { ...p, unit: i.unit }); Object.assign(x, { qty: parseNum(i.q), unit: i.unit, day: today(), at: t, cut: own && i.open && i.same ? t : cur.cut }); ate(i, x.cut); }
+        if (mod) { const own = changed(), p = D.products.get(i.pid); if (loose(i) && p.unit !== i.unit) Store.put('products', i.pid, { ...p, unit: i.unit }); Object.assign(x, { qty: parseNum(i.q), unit: i.unit, day: today(), at: t, born: cur.born || cur.at, cut: own && i.open && i.same ? t : cur.cut }); ate(i, x.cut); }
         Store.put('stock', id, x);
       } else for (const i of rows) {
         const a = i.ate(), buy = veg(i) && i.buy; i.ate = () => a;
@@ -566,7 +566,7 @@
     const draw = () => { const r = D.recipes.get(rid), can = canLeft(), lock = can && left, inp = $('#serv', d); if (typed !== null) { inp.value = typed; typed = null; } const s = perDay(); $('#mleft', d).hidden = !can;
       if (lock) { typed = inp.value; inp.value = raw(C.round2(s)); } $$('input, button', $('#mserv', d)).forEach(x => { x.disabled = lock; });
       if (can) { $$('[name=mleft]', d).forEach(x => { x.checked = (x.value === '1') === left; }); $('#mleftn', d).textContent = left ? `Na dzień wypada ${portions(C.round2(s))}. Lista zakupów i lodówka się nie zmienią.` : 'Brakujące składniki trafią na listę zakupów.' + (date < today() && D.stock.size ? ' Sprawdź potem ilości w lodówce.' : ''); }
-      $('#mrn', d).textContent = r.name; $('#mhint', d).textContent = r.ready ? 'Zaznacz dni, na które ma wystarczyć. Wszystkie porcje zejdą ze stanu pierwszego dnia.' : 'Gotujesz raz. Zaznacz dni, na które ma wystarczyć.'; if (!(s > 0)) { $('#mcost', d).textContent = 'Podaj liczbę porcji.'; return; } const n = more.length + 1, c = C.recipeCost(r, s * n, D.products); $('#mcost', d).innerHTML = `<span class="hint">${n > 1 ? `<b style="color:var(--ink)">${r.ready ? 'Razem' : 'Całe gotowanie'}: ${portions(C.round2(s * n))}</b> (${n} dni po ${num(C.round2(s))})` : `Koszt posiłku, ${portions(s)}`}</span><h3 class="num">${!c.sum && c.missing.length ? '<span class="tag w">brak ceny</span>' : money(c.sum) + (c.missing.length ? ' <span class="tag w">niepełny</span>' : '')}</h3>${n > 1 ? `<p class="hint">Jeden dzień: <span class="num">${money(C.recipeCost(r, s, D.products).sum)}</span>.${($('#mdt', d)?.value || date) >= today() && !lock && !r.ready ? ' Składniki będą na liście zakupów w dniu gotowania.' : ''}</p>` : ''}${advFor(r, s * n)}`; };
+      $('#mrn', d).textContent = r.name; $('#mhint', d).textContent = r.ready ? 'Zaznacz dni, na które ma wystarczyć. Wszystkie porcje zejdą ze stanu pierwszego dnia.' : 'Gotujesz raz. Zaznacz dni, na które ma wystarczyć.'; if (!(s > 0)) { $('#mcost', d).textContent = 'Podaj liczbę porcji.'; return; } const n = more.length + 1, c = C.recipeCost(r, s * n, D.products); $('#mcost', d).innerHTML = `<span class="hint">${n > 1 ? `<b style="color:var(--ink)">${r.ready ? 'Razem' : 'Całe gotowanie'}: ${portions(C.round2(s * n))}</b> (${n} dni po ${num(C.round2(s))})` : `Koszt posiłku, ${portions(s)}`}</span><h3 class="num">${!c.sum && c.missing.length ? '<span class="tag w">brak ceny</span>' : money(c.sum) + (c.missing.length ? ' <span class="tag w">niepełny</span>' : '')}</h3>${n > 1 && (c.sum || !c.missing.length) ? `<p class="hint">Jeden dzień: <span class="num">${money(C.recipeCost(r, s, D.products).sum)}</span>.${($('#mdt', d)?.value || date) >= today() && !lock && !r.ready ? ' Składniki będą na liście zakupów w dniu gotowania.' : ''}</p>` : ''}${advFor(r, s * n)}`; };
     const drawDays = () => {
       if ($('#mdl', d)) $('#mdl', d).textContent = more.length ? (D.recipes.get(rid)?.ready ? 'Pierwszy dzień' : 'Dzień gotowania') : 'Dzień';
       const t = $('#mdt', d)?.value || date, k = $('#mcat', d)?.value || m.cat, ok = C.isDate(t); $('#mmore', d).hidden = !ok; if (!ok) { $('#mbusy', d).textContent = ''; return; }
@@ -788,7 +788,7 @@
     const err = m => { $('.err', d).textContent = m; };
     $('#ex', d).onclick = async () => {
       err('');
-      const text = JSON.stringify({ app: 'planer-posilkow', version: 1, date: new Date().toISOString(), data: Object.fromEntries(C.COLS.map(c => [c, Object.fromEntries(D[c])])) }, null, 1), filename = `planer-posilkow-${today()}.json`;
+      const text = JSON.stringify({ app: 'planer-posilkow', version: 1, date: today(), data: Object.fromEntries(C.COLS.map(c => [c, Object.fromEntries(D[c])])) }, null, 1), filename = `planer-posilkow-${today()}.json`;
       try {
         if (Store.local) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = filename; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
         else { const dl = await window.claude.use('downloads'); if (!dl) throw 0; await dl.save({ filename, data: text }); }

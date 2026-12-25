@@ -343,3 +343,13 @@ t('zaznaczone „mam w domu” trzyma się starego zapasu, gdy zakup trafi do lo
     const s = (d, id) => C.stockState(d, w).find(x => x.id === id); a.equal(s(D0, 'z').shown, 0); a.equal(s(D0, 'n').free, all ? 500 : 300); a.equal(s(D2, 'z').now, 0); a.equal(s(D2, 'n').now, all ? 500 : 300); a.equal(one(w, 'maka', D1).short, 0);
   }
 });
+t('poprawienie ilości starego zapasu po zaznaczeniu nie zamienia go z zakupem', () => {
+  for (const all of [false, true]) for (const q of [350, 450, 700]) for (const e of [null, D1]) {
+    const w = withStock(world({ r: rec([i('maka', 600, 'g')]) }, { [D1]: [['r', 4]] }), {}); w.day(D1).maka = all ? { home: true, parts: [], ht: T0 + 1000 } : { home: false, parts: [], hq: 400, hd: 'm', ht: T0 + 1000 };
+    w.stock.set('z', C.clean.stock(st({ pid: 'maka', place: 'zamrazarka', qty: all ? 600 : 400, unit: 'g', exp: e })));
+    if (!all) for (const [, p] of C.buyParts(one(w, 'maka', D1), (T0 + 2000).toString(36) + '-x', D1, D1)) w.day(D1).maka.parts.push(p);
+    w.stock.set('n', st({ pid: 'maka', qty: 500, unit: 'g', at: T0 + 3000, cut: all ? 0 : T0 + 3000 }));
+    w.stock.set('z', C.clean.stock({ ...w.stock.get('z'), qty: q, at: T0 + 4000, born: T0 })); const want = all ? 600 : 400, s = (d, id) => C.stockState(d, w).find(x => x.id === id);
+    a.equal(s(D0, 'z').aside, Math.min(q, want)); a.equal(s(D2, 'z').now, Math.max(0, q - want)); a.equal(s(D2, 'n').now, 500 - (all ? 0 : 200) - Math.max(0, want - q)); a.equal(one(w, 'maka', D1).short, 0);
+  }
+});
