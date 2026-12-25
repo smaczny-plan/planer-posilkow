@@ -353,3 +353,12 @@ t('poprawienie ilości starego zapasu po zaznaczeniu nie zamienia go z zakupem',
     a.equal(s(D0, 'z').aside, Math.min(q, want)); a.equal(s(D2, 'z').now, Math.max(0, q - want)); a.equal(s(D2, 'n').now, 500 - (all ? 0 : 200) - Math.max(0, want - q)); a.equal(one(w, 'maka', D1).short, 0);
   }
 });
+t('zapas się skończył albo jest go mniej: „mam w domu” maleje o tyle samo', () => {
+  const mk = (mark, more = {}) => { const w = withStock(world({ r: rec([i('maka', 600, 'g')]) }, { [D0]: [['r', 4]] }), { z: { pid: 'maka', place: 'zamrazarka', qty: 600, unit: 'g' }, ...more }); w.day(D0).maka = { parts: [], ht: T0 + 1, ...mark }; return w; };
+  const go = (w, fn) => { const was = C.homeUse('maka', D0, w); fn(w); return C.homeLoss(was, C.homeUse('maka', D0, w)); }, all = { home: true }, part = { home: false, hq: 400, hd: 'm' };
+  a.deepEqual(go(mk(all), w => w.stock.delete('z')), [[D0, 0, 'm']]); a.deepEqual(go(mk(part), w => w.stock.delete('z')), [[D0, 0, 'm']]);
+  a.deepEqual(go(mk(all), w => { w.stock.get('z').qty = 200; }), [[D0, 200, 'm']]); a.deepEqual(go(mk(part), w => { w.stock.get('z').qty = 500; }), []); a.deepEqual(go(mk(all), w => { w.stock.get('z').qty = 900; }), []);
+  a.deepEqual(go(mk(all, { n: { pid: 'maka', qty: 1, unit: 'kg' } }), w => w.stock.delete('z')), []); // drugi zapas to pokrywa
+  const w = mk(all); w.stock.get('z').qty = 200; a.deepEqual(go(w, x => x.stock.delete('z')), [[D0, 400, 'm']]); // 400 g nigdy nie było w spisie, więc zostaje
+  a.deepEqual(go(mk(all), w => { Object.assign(w.stock.get('z'), { end: D1 }); }), []); // zużyty na dzisiejszy posiłek
+});

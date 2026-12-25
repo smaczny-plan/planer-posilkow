@@ -283,6 +283,16 @@
     for (const c of [...l.filter(c => c.d >= today), ...l.filter(c => c.d < today)]) { const x = Math.min(q, c.room); q -= x; if (c.d >= today || x > EPS) out.push([c.d, c.base + (x > EPS ? x : 0)]); }
     return out;
   }
+  // Ile zaznaczono „mam w domu” na dni od dziś (mark) i ile z tego schodzi z zapasów (q). Do porównania przed zmianą i po zmianie zapasu.
+  function homeUse(pid, today, D) {
+    const last = lastPlanned(D.days), r = allocate(today, last > today ? last : today, D).get(pid), out = new Map();
+    for (const c of r?.cells || []) if (c.d >= today && c.n && (c.home || c.hu > EPS)) out.set(c.d, { dim: r.dim, mark: c.home ? c.own : c.hu, q: r.st.reduce((n, s) => n + s.uses.filter(u => u.home && u.d === c.d).reduce((m, u) => m + u.q, 0), 0) });
+    return out;
+  }
+  // Zapas się skończył albo jest go mniej: o tyle samo maleje „mam w domu”. Zwraca [dzień, ile zostaje] tylko dla dni, w których czegoś ubyło.
+  function homeLoss(was, now) {
+    return [...was].map(([d, x]) => [d, x, x.q - (now.get(d)?.q || 0)]).filter(([, x, lost]) => lost > EPS * Math.max(1, x.mark)).map(([d, x, lost]) => { const q = x.mark - lost; return [d, q > EPS * Math.max(1, x.mark) ? q : 0, x.dim]; });
+  }
   // Stan zapasów na dziś. now: ile jest teraz, aside: ile z tego odłożono przez „mam w domu”, shown: ile zostaje po odłożeniu, free: ile zostanie po posiłkach z planu, next: posiłki, które z tego skorzystają.
   function stockState(today, D) {
     const last = lastPlanned(D.days), out = [];
@@ -463,7 +473,7 @@
     return Object.keys(items).length || manual.length ? { items, manual, u } : null;
   }
 
-  const api = { MORE, times, eatDates, eatenOn, onlyDates, PLACES, allocate, stockState, mealsLeft, splitEaten, splitHome, todayUse, openPurchase, advisor, sunday, daysTo: span, merge, raw, CATS, DEPTS, UNITS, COLS, round2, parseNum, money, num, unitLabel, qty, plural, portions, dimOf, packBase, toBase, packLabel, ingCost, recipeCost, mealsCost,
+  const api = { MORE, times, eatDates, eatenOn, onlyDates, PLACES, allocate, stockState, mealsLeft, splitEaten, splitHome, homeUse, homeLoss, todayUse, openPurchase, advisor, sunday, daysTo: span, merge, raw, CATS, DEPTS, UNITS, COLS, round2, parseNum, money, num, unitLabel, qty, plural, portions, dimOf, packBase, toBase, packLabel, ingCost, recipeCost, mealsCost,
     buildNeeds, shopList, buyCost, buyParts, dayKey, bare, packsFor, iso, dt, addDays, monday, addMonths, monthRange, range, isDate, clean, readBackup };
   if (typeof module !== 'undefined') module.exports = api; else root.Core = api;
 })(typeof window !== 'undefined' ? window : globalThis);

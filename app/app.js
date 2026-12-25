@@ -377,6 +377,12 @@
       const x = D.stock.get(s.id); if (s.past) closeStock(s, uid()); Store.put('stock', s.id, { ...x, qty: s.now / C.toBase(s.p, 1, s.unit), day: today() });
     }
   }
+  // Zmiana zapasu (fn), po której „mam w domu” nie może obiecywać więcej, niż zostało. Zwraca, czy coś wróciło na listę zakupów.
+  function withHome(pid, fn) {
+    const was = C.homeUse(pid, today(), D); fn(); const less = C.homeLoss(was, C.homeUse(pid, today(), D));
+    for (const [d, q, dim] of less) { const k = C.dayKey(d), l = getList(k), s = l.items[pid]; if (!s || !(s.home || s.hq !== undefined)) continue; s.home = false; if (q) { s.hq = q; s.hd = dim; s.ht ||= Date.now(); } else { delete s.hq; delete s.hd; delete s.ht; } saveList(k, l); }
+    return less.length > 0;
+  }
   const findStock = id => C.stockState(today(), D).find(s => s.id === id);
   async function removeStock(id) {
     const s = findStock(id); if (!s) return true;
@@ -384,8 +390,8 @@
     const now = s.next.filter(u => u.d === today()).flatMap(u => u.names);
     if (s.p && s.now && (s.past || s.cut || now.length)) v = await ask(`Usunąć „${s.p.name}”?`, `<p>${now.length ? `Ten produkt jest w dzisiejszym planie: ${esc([...new Set(now)].join(', '))}. ` : ''}Co się z nim stało? Od tego zależy, co pokaże lista zakupów.</p>`, [['Zostaw', 0], ['Wpis był pomyłką', 2], ...(now.length ? [['Skończył się, trzeba kupić', 1], ['Zużyty na dzisiejszy posiłek', 3, 'pri']] : [['Skończył się', 1, 'pri']])]);
     if (!v) return false;
-    const undo = snapStock(); if (v === 2 || !s.p) Store.del('stock', id); else closeStock(s, s.id, v === 3);
-    render(); toast(s.next.some(u => !u.home && (v !== 3 || u.d > today())) ? 'Usunięto. Składnik wrócił na listę zakupów.' : 'Usunięto', undo); return true;
+    const back = snapStock(), lists = snapLists()(s.pid), undo = () => { back(); lists(); }, less = withHome(s.pid, () => { if (v === 2 || !s.p) Store.del('stock', id); else closeStock(s, s.id, v === 3); });
+    render(); toast(less || s.next.some(u => !u.home && (v !== 3 || u.d > today())) ? 'Usunięto. Składnik wrócił na listę zakupów.' : 'Usunięto', undo); return true;
   }
   // ---- gotowe dania ----
   // Gotowe danie to propozycja z jednym składnikiem, którym jest samo danie (ready: true), więc plan, zapasy i zakupy liczą je tak samo jak resztę.
@@ -467,21 +473,21 @@
       const nu = rows.findIndex(i => !i.unit); if (nu >= 0) { go($(`[data-n="${nu}"] [data-f=unit]`, d)); return err(`Wybierz jednostkę: ${rows[nu].name}.`); }
       if ($$('input[type=date]', d).some(x => x.validity.badInput || (x.value && !C.isDate(x.value)))) return err('Data jest niepełna. Popraw ją albo wyczyść.');
       const nb = rows.findIndex(i => veg(i) && i.buy > today()); if (nb >= 0) { go($(`[data-n="${nb}"] [data-f=buy]`, d)); return err(`Data zakupu nie może być późniejsza niż dzisiaj: ${rows[nb].name}.`); }
-      const back = snapStock(), t = Date.now(), made = [], undo = () => { back(); for (const k of made) if (!usesProduct(k).length && !stockOf(k).length) Store.del('products', k); };
+      let less = false; const back = snapStock(), lists = s && snapLists()(s.pid), t = Date.now(), made = [], undo = () => { back(); lists?.(); for (const k of made) if (!usesProduct(k).length && !stockOf(k).length) Store.del('products', k); };
       // Zjedzone dzisiaj: osobny wpis zamknięty na koniec dnia, więc w lodówce od razu widać to, co naprawdę zostało.
-      const ate = (i, cut) => { const q = i.ate(); if (q > 0) Store.put('stock', uid(), { pid: i.pid, place, qty: q / C.toBase(D.products.get(i.pid), 1, i.unit), unit: i.unit, exp: null, day: today(), at: t, cut, end: addDays(today(), 1), ate: C.splitEaten(q, i.meals.filter(m => i.eaten.includes(m.id))) }); };
-      if (s) {
+      const ate = (i, cut, born) => { const q = i.ate(); if (q > 0) Store.put('stock', uid(), { pid: i.pid, place, qty: q / C.toBase(D.products.get(i.pid), 1, i.unit), unit: i.unit, exp: null, day: today(), at: t, ...(born && { born }), cut, end: addDays(today(), 1), ate: C.splitEaten(q, i.meals.filter(m => i.eaten.includes(m.id))) }); };
+      if (s) less = withHome(s.pid, () => {
         const eat = rows[0].eaten.length > 0, mod = changed() || eat, q0 = rows[0]; if (mod) q0.ate = (v => () => v)(q0.ate());
-        settle([s.pid]); const cur = D.stock.get(id), i = rows[0]; if (!cur) { d.close(); return; }
+        settle([s.pid]); const cur = D.stock.get(id), i = rows[0]; if (!cur) return;
         const x = { ...cur, place: $('#spl', d).value, exp: i.exp || null }; if (veg(i)) { if (i.buy) x.buy = i.buy; else delete x.buy; }
-        if (mod) { const own = changed(), p = D.products.get(i.pid); if (loose(i) && p.unit !== i.unit) Store.put('products', i.pid, { ...p, unit: i.unit }); Object.assign(x, { qty: parseNum(i.q), unit: i.unit, day: today(), at: t, born: cur.born || cur.at, cut: own && i.open && i.same ? t : cur.cut }); ate(i, x.cut); }
+        if (mod) { const own = changed(), p = D.products.get(i.pid); if (loose(i) && p.unit !== i.unit) Store.put('products', i.pid, { ...p, unit: i.unit }); Object.assign(x, { qty: parseNum(i.q), unit: i.unit, day: today(), at: t, born: cur.born || cur.at, cut: own && i.open && i.same ? t : cur.cut }); ate(i, x.cut, x.born); }
         Store.put('stock', id, x);
-      } else for (const i of rows) {
+      }); else for (const i of rows) {
         const a = i.ate(), buy = veg(i) && i.buy; i.ate = () => a;
         const p = D.products.get(i.pid); if (i.nw) { const k = i.pid; i.pid = makeProduct(i); if (i.pid === k) made.push(k); } else if (p && loose(i) && p.unit !== i.unit) Store.put('products', i.pid, { ...p, unit: i.unit });
         Store.put('stock', uid(), { pid: i.pid, place, qty: parseNum(i.q), unit: i.unit, exp: i.exp || null, ...(buy && { buy }), day: today(), at: t, cut: i.open && i.same ? t : 0, end: null }); if (!i.nw && a) ate(i, i.open && i.same ? t : 0);
       }
-      d.close(); render(); toast(s ? 'Zapisano' : `Dodano: ${rows.length} ${plural(rows.length, 'produkt', 'produkty', 'produktów')}`, undo);
+      d.close(); render(); toast(s ? (less ? 'Zapisano. Czego teraz brakuje, wróciło na listę zakupów.' : 'Zapisano') : `Dodano: ${rows.length} ${plural(rows.length, 'produkt', 'produkty', 'produktów')}`, undo);
     };
   }
 
