@@ -22,8 +22,8 @@
   const keepUi = () => ls.set('planer-widok', { view: ui.view, psort: ui.psort, sview: ui.sview, from: ui.from, to: ui.to });
 
   // ---- dane pomocnicze ----
-  const dayMeals = d => D.days.get(d)?.meals.filter(m => D.recipes.has(m.rid)) || [];
-  const mealsIn = (a, b) => { const out = []; for (const [d, x] of D.days) if (d >= a && d <= b) for (const m of x.meals) if (D.recipes.has(m.rid)) out.push({ ...m, date: d }); return out; };
+  const dayMeals = d => C.eatenOn(d, D.days).filter(m => D.recipes.has(m.rid)); // także to, co ugotowano wcześniej na ten dzień
+  const mealsIn = (a, b) => { const out = []; for (const [d, x] of D.days) if (d >= addDays(a, -C.MORE) && d <= b) for (const m of x.meals) if (D.recipes.has(m.rid)) for (const e of C.eatDates(m, d)) if (e >= a && e <= b) out.push({ ...m, date: e }); return out; };
   const saveDay = (d, meals) => (meals.length ? Store.put('days', d, { meals }) : Store.del('days', d));
   const emptyList = () => ({ items: {}, manual: [] });
   const getList = k => structuredClone(D.lists.get(k) || emptyList());
@@ -34,7 +34,7 @@
   const shopFor = (a, b) => C.shopList(a, b, D);
   const usesProduct = pid => [...D.recipes].filter(([, r]) => r.ingredients.some(i => i.pid === pid));
   const stockOf = pid => [...D.stock].filter(([, s]) => s.pid === pid);
-  const usesRecipe = rid => { const out = []; for (const [d, x] of D.days) for (const m of x.meals) if (m.rid === rid) out.push(d); return out.sort(); };
+  const usesRecipe = rid => { const out = []; for (const [d, x] of D.days) for (const m of x.meals) if (m.rid === rid) out.push(...C.eatDates(m, d)); return out.sort(); };
   const byName = (a, b) => a[1].name.localeCompare(b[1].name, 'pl');
   const norm = s => s.toLowerCase().replace(/ł/g, 'l').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   const priceText = p => (p.price === null ? 'brak ceny' : `${money(p.price)} / ${C.packLabel(p)}`);
@@ -95,7 +95,7 @@
     if (undo) $('button', t).onclick = () => { t.hidePopover(); undo(); render(); };
     t.showPopover(); toastT = setTimeout(() => t.matches(':popover-open') && t.hidePopover(), undo ? 8000 : 3500);
   }
-  const snap = dates => { const old = dates.map(d => [d, D.days.get(d)?.meals || []]); return () => old.forEach(([d, m]) => saveDay(d, m)); };
+  const snapDays = () => { const old = new Map(D.days); return () => { for (const d of new Set([...old.keys(), ...D.days.keys()])) if (old.get(d) !== D.days.get(d)) saveDay(d, old.get(d)?.meals || []); }; };
   const stepper = v => `<div class="step"><button type="button" data-step="-1" aria-label="Mniej">−</button><input id="serv" inputmode="decimal" autocomplete="off" value="${raw(v)}" aria-label="Liczba porcji"><button type="button" data-step="1" aria-label="Więcej">+</button></div>`;
   const wireStep = (d, fn) => { const i = $('#serv', d); $$('[data-step]', d).forEach(b => b.onclick = () => { const v = parseNum(i.value) || 0; i.value = raw(Math.max(v + +b.dataset.step, v > 1 ? 1 : Math.min(v || 1, 1))); fn(); }); i.oninput = fn; };
   const deptOpts = v => DEPTS.map(x => `<option${x === v ? ' selected' : ''}>${x}</option>`).join('');
@@ -115,7 +115,7 @@
   }
   const mealBtn = (d, m) => {
     const r = D.recipes.get(m.rid), c = C.recipeCost(r, m.servings, D.products);
-    return `<button class="meal" id="m-${m.id}" data-a="meal" data-d="${d}" data-id="${m.id}"><span>${esc(r.name)}<small>${portions(m.servings)} · ${money(c.sum)}${c.missing.length ? ' · niepełna' : ''}</small></span></button>`;
+    return `<button class="meal" id="m-${m.id}-${d}" data-a="meal" data-d="${m.cook}" data-on="${d}" data-id="${m.id}"><span>${esc(r.name)}<small>${portions(m.servings)} · ${money(c.sum)}${c.missing.length ? ' · niepełna' : ''}</small>${m.cook !== d ? `<small>ugotowane: ${dWk(m.cook)} ${dShort(m.cook)}</small>` : m.more ? `<small>gotujesz na ${C.times(m)} dni</small>` : ''}</span></button>`;
   };
   const slot = (d, c, big) => {
     const ms = dayMeals(d).filter(m => m.cat === c.id);
@@ -240,8 +240,8 @@
     const r = D.recipes.get(id), used = usesRecipe(id), next = used.filter(d => d >= today());
     const html = used.length ? `<div class="warn">Ta propozycja jest w planie: ${mealsWord(used.length)}${next.length ? `, najbliższy ${esc(dLong(next[0]))}` : ', wszystkie w przeszłości'}. Po usunięciu zniknie też z planu, a koszty i lista zakupów się zmienią.</div>` : '<p>Tej propozycji nie ma w planie.</p>';
     if (!await ask(`Usunąć „${r.name}”?`, html, [['Zostaw', 0], [used.length ? 'Usuń też z planu' : 'Usuń propozycję', 1, 'del']])) return false;
-    const plan = snap([...new Set(used)]), stock = snapStock(), undo = () => { plan(); stock(); }; settle(r.ingredients.map(i => i.pid));
-    for (const d of new Set(used)) saveDay(d, D.days.get(d).meals.filter(m => m.rid !== id));
+    const plan = snapDays(), stock = snapStock(), undo = () => { plan(); stock(); }; settle(r.ingredients.map(i => i.pid));
+    for (const [d, x] of [...D.days]) if (x.meals.some(m => m.rid === id)) saveDay(d, x.meals.filter(m => m.rid !== id));
     Store.del('recipes', id); render(); toast('Propozycja usunięta', () => { Store.put('recipes', id, r); undo(); }); return true;
   }
 
@@ -502,52 +502,78 @@
     $('#ml', d).onclick = e => { const b = e.target.closest('.card'); if (b) { d.close(); cb(b.dataset.id); } };
     $('#mn', d).onclick = () => recipeEditor(null, { name: '', cats: [c], servings: 2, ingredients: [] }, rid => { d.close(); if (D.recipes.get(rid).cats.includes(c)) cb(rid); });
   }
-  function mealSheet(date, m, isNew, free = !isNew) { // free: można wybrać dzień i kategorię
-    let rid = m.rid;
+  function mealSheet(date, m, isNew, free = !isNew, on = date) { // free: można wybrać dzień i kategorię, on: dzień, z którego otwarto posiłek
+    let rid = m.rid, more = [...(m.more || [])];
     const d = sheet(isNew ? 'Dodaj do planu' : 'Posiłek w planie', `<div class="panel"><h3 id="mrn"></h3><div class="row" style="margin-top:8px"><button id="mch">Zmień posiłek</button><button id="msee">Zobacz składniki</button></div></div>
-      <div><b>Liczba porcji</b>${stepper(m.servings)}</div>
-      ${!free ? '' : `<div class="two"><label>Dzień<input type="date" id="mdt" value="${date}"></label><label>Kategoria<select id="mcat">${CATS.map(c => `<option value="${c.id}"${c.id === m.cat ? ' selected' : ''}>${c.name}</option>`).join('')}</select></label></div>${isNew ? '' : '<p class="hint">Zmień dzień lub kategorię, żeby przenieść posiłek.</p>'}`}
+      ${on !== date ? `<p class="hint">Ugotowane: ${dLong(date)}. Zmiany dotyczą całego gotowania.</p>` : ''}<div><b>Liczba porcji na dzień</b>${stepper(m.servings)}</div>
+      ${!free ? '' : `<div class="two"><label><span id="mdl">Dzień</span><input type="date" id="mdt" value="${date}"></label><label>Kategoria<select id="mcat">${CATS.map(c => `<option value="${c.id}"${c.id === m.cat ? ' selected' : ''}>${c.name}</option>`).join('')}</select></label></div>${isNew ? '' : '<p class="hint">Zmień dzień lub kategorię, żeby przenieść posiłek.</p>'}`}
+      <div><b>Zjesz to też w inne dni?</b><p class="hint" id="mhint">Gotujesz raz. Zaznacz dni, na które ma wystarczyć.</p><div class="chips days" id="mmore" style="margin-top:6px"></div><p class="hint" id="mbusy"></p></div>
       <div class="panel" id="mcost"></div>`, `<p class="err grow" style="flex-basis:100%" role="alert"></p>${isNew ? '<button data-close>Anuluj</button>' : '<button class="del" id="mdel">Usuń z planu</button>'}<button class="pri" id="mok">${isNew ? 'Dodaj do planu' : 'Zapisz'}</button>`, { enter: true, dirty: () => state() !== start });
-    const state = () => [rid, $('#serv', d).value, $('#mdt', d)?.value, $('#mcat', d)?.value].join('|'), start = state();
-    const draw = () => { const r = D.recipes.get(rid), s = parseNum($('#serv', d).value); $('#mrn', d).textContent = r.name; if (!(s > 0)) { $('#mcost', d).textContent = 'Podaj liczbę porcji.'; return; } const c = C.recipeCost(r, s, D.products); $('#mcost', d).innerHTML = `<span class="hint">Koszt posiłku, ${portions(s)}</span><h3 class="num">${money(c.sum)}${c.missing.length ? ' <span class="tag w">niepełny</span>' : ''}</h3>${advFor(r, s)}`; };
+    const state = () => [rid, $('#serv', d).value, $('#mdt', d)?.value, $('#mcat', d)?.value, more].join('|'), start = state();
+    const draw = () => { const r = D.recipes.get(rid), s = parseNum($('#serv', d).value); $('#mrn', d).textContent = r.name; if (!(s > 0)) { $('#mcost', d).textContent = 'Podaj liczbę porcji.'; return; } const n = more.length + 1, c = C.recipeCost(r, s * n, D.products); $('#mcost', d).innerHTML = `<span class="hint">${n > 1 ? `Całe gotowanie: ${portions(C.round2(s * n))} (${n} dni po ${num(s)})` : `Koszt posiłku, ${portions(s)}`}</span><h3 class="num">${money(c.sum)}${c.missing.length ? ' <span class="tag w">niepełny</span>' : ''}</h3>${n > 1 ? `<p class="hint">Jeden dzień: <span class="num">${money(C.recipeCost(r, s, D.products).sum)}</span>. Składniki będą na liście zakupów w dniu gotowania.</p>` : ''}${advFor(r, s * n)}`; };
+    const drawDays = () => {
+      if ($('#mdl', d)) $('#mdl', d).textContent = more.length ? 'Dzień gotowania' : 'Dzień';
+      const t = $('#mdt', d)?.value || date, k = $('#mcat', d)?.value || m.cat, ok = C.isDate(t); $('#mmore', d).hidden = !ok; if (!ok) { $('#mbusy', d).textContent = ''; return; }
+      $('#mmore', d).innerHTML = Array.from({ length: C.MORE }, (_, i) => i + 1).map(n => { const e = addDays(t, n), y = more.includes(n); return `<button type="button" data-n="${n}" id="mm-${n}" aria-pressed="${y}" aria-label="${dLong(e)}">${y ? '✓ ' : ''}${dWk(e)} ${dt(e).getDate()}</button>`; }).join('');
+      const busy = more.map(n => addDays(t, n)).map(e => [e, dayMeals(e).filter(x => x.id !== m.id && x.cat === k)]).filter(([, l]) => l.length);
+      $('#mbusy', d).textContent = [busy.length ? `Jest już ${cat(k).name.toLowerCase()}: ${busy.map(([e, l]) => `${dWk(e)} ${dShort(e)} (${l.map(x => D.recipes.get(x.rid).name).join(', ')})`).join(', ')}. Ten posiłek dojdzie obok.` : '',
+        !isNew && t < today() && more.some(n => !m.more?.includes(n)) ? 'To już ugotowane. Każdy dopisany dzień zwiększa ilość składników. Jeśli po prostu zostało więcej, zmniejsz też liczbę porcji na dzień.' : ''].filter(Boolean).join(' ');
+    };
+    $('#mmore', d).onclick = e => { const b = e.target.closest('button'); if (!b) return; const n = +b.dataset.n; more = more.includes(n) ? more.filter(x => x !== n) : [...more, n].sort((x, y) => x - y); drawDays(); $('#mm-' + n, d).focus(); draw(); };
     const advs = {}, advFor = (r, s) => { // co z zapasów pójdzie na ten posiłek
       const t = $('#mdt', d)?.value || date; if (!isNew || !D.stock.size || !C.isDate(t) || t < today()) return '';
       const x = (advs[t] ??= C.advisor(t, today(), D))(r, s); return x.used.length || x.unsure.length ? `<div style="margin-top:6px">${advLines(x, 99)}${x.unsure.map(u => `<button type="button" class="link sm" data-w="${u.pid}">Popraw produkt: ${esc(u.name)}</button>`).join('')}</div>` : ''; };
     $('#mcost', d).onclick = e => { const b = e.target.closest('[data-w]'); if (b) productForm(b.dataset.w, {}, () => { for (const k in advs) delete advs[k]; draw(); }); };
-    draw(); wireStep(d, draw); if ($('#mdt', d)) $('#mdt', d).oninput = draw;
+    draw(); drawDays(); wireStep(d, draw); if ($('#mdt', d)) { $('#mdt', d).oninput = () => { drawDays(); draw(); }; $('#mcat', d).onchange = drawDays; }
     $('#mch', d).onclick = () => pickRecipe($('#mdt', d)?.value || date, $('#mcat', d)?.value || m.cat, x => { rid = x; draw(); });
-    $('#msee', d).onclick = () => { const s = parseNum($('#serv', d).value); recipeSheet(rid, s > 0 ? s : 0, true); };
-    if (!isNew) $('#mdel', d).onclick = () => { const undo = snap([date]); saveDay(date, D.days.get(date).meals.filter(x => x.id !== m.id)); d.close(); render(); toast('Usunięto z planu', undo); };
+    $('#msee', d).onclick = () => { const s = parseNum($('#serv', d).value); recipeSheet(rid, s > 0 ? C.round2(s * (more.length + 1)) : 0, true); };
+    const undoAll = () => { const a = snapDays(), b = snapStock(); return () => { a(); b(); }; };
+    // Gotowanie z minionego dnia: składniki są już zużyte, więc zmiana kolejnych dni nie oddaje ich do lodówki.
+    const keepUsed = () => { const r = D.recipes.get(m.rid); if (date < today() && m.more && r) settle(r.ingredients.map(i => i.pid)); };
+    if (!isNew) $('#mdel', d).onclick = async () => {
+      const one = on !== date && await ask('Usunąć z planu?', `<p>Ten posiłek jest ugotowany na kilka dni: ${C.eatDates(m, date).map(e => `${dWk(e)} ${dShort(e)}`).join(', ')}.</p>`, [['Zostaw', 0], ['Wszystkie dni', 1, 'del'], [`Tylko ${dWk(on)} ${dShort(on)}`, 2, 'pri']]); if (one === 0) return;
+      const undo = undoAll(); keepUsed(); const x = one === 2 ? C.onlyDates(m, date, e => e !== on)?.m : null;
+      saveDay(date, D.days.get(date).meals.flatMap(y => (y.id !== m.id ? [y] : x ? [x] : []))); d.close(); render(); toast(m.more && !x ? 'Usunięto z planu ze wszystkich dni' : 'Usunięto z planu', undo); };
     $('#mok', d).onclick = () => {
       const s = parseNum($('#serv', d).value), to = free ? $('#mdt', d).value : date, c = free ? $('#mcat', d).value : m.cat;
       if (!(s > 0)) { $('.err', d).textContent = 'Podaj liczbę porcji większą od zera.'; return; }
       if (!C.isDate(to)) { $('.err', d).textContent = 'Wybierz dzień.'; return; }
       if (!D.recipes.has(rid)) { $('.err', d).textContent = 'Ta propozycja została usunięta. Wybierz inną.'; return; }
       if (isNew) date = to;
-      const x = { id: m.id, rid, cat: c, servings: s }, undo = snap([date, to]), cur = D.days.get(date)?.meals || [];
+      const x = { id: m.id, rid, cat: c, servings: s, ...(more.length && { more }) }, undo = undoAll(); if (!isNew && to === date && rid === m.rid && s === m.servings && String(more) !== String(m.more || [])) keepUsed();
+      const cur = D.days.get(date)?.meals || [];
       if (to === date) saveDay(date, cur.some(y => y.id === m.id) ? cur.map(y => (y.id === m.id ? x : y)) : [...cur, x]);
       else { saveDay(to, [...(D.days.get(to)?.meals || []), x]); saveDay(date, cur.filter(y => y.id !== m.id)); }
-      d.close(); if (to !== date || isNew) ui.date = ui.sdate = to; render(); toast(to !== date ? `Przeniesiono: ${dLong(to)}` : isNew ? (D.recipes.get(rid).ingredients.length ? `Dodano: ${dShort(to)}. ${D.stock.size ? 'Czego nie masz, jest' : 'Składniki są'} na liście zakupów.` : 'Dodano do planu, ale ten posiłek nie ma jeszcze składników.') : 'Zapisano', to !== date ? () => { undo(); ui.date = date; } : isNew ? undo : null);
+      d.close(); if (to !== date || isNew) ui.date = ui.sdate = to; render(); toast(to !== date ? `Przeniesiono: ${dLong(to)}` : isNew ? (D.recipes.get(rid).ingredients.length ? `Dodano: ${more.length ? `${C.times(x)} dni od ${dShort(to)}` : dShort(to)}. ${D.stock.size ? 'Czego nie masz, jest' : 'Składniki są'} na liście zakupów.` : 'Dodano do planu, ale ten posiłek nie ma jeszcze składników.') : 'Zapisano', to !== date ? () => { undo(); ui.date = date; } : isNew ? undo : null);
     };
   }
-  const paste = (pairs, replace) => { // pairs: [z dnia, na dzień]
-    const undo = snap(pairs.map(p => p[1])), src = pairs.map(([a, b]) => [dayMeals(a).map(m => ({ ...m, id: uid() })), b]);
-    for (const [ms, b] of src) { if (!ms.length && !replace) continue; const cur = replace ? [] : D.days.get(b)?.meals || []; if (ms.length || cur.length || D.days.has(b)) saveDay(b, [...cur, ...ms]); }
-    return undo;
+  const addMeal = (d, m) => saveDay(d, [...(D.days.get(d)?.meals || []), m]);
+  // Kopiuje dokładnie to, co jest jedzone w dniach od a do b, na tyle samo dni od t. Gotowanie, które wystaje poza te dni, skraca się do nich.
+  const paste = (a, b, t, replace) => {
+    const d0 = snapDays(), s0 = snapStock(), near = [...D.days].filter(([d]) => d >= addDays(a, -C.MORE) && d <= b), src = [], end = addDays(t, C.daysTo(a, b));
+    for (const [d, x] of near) for (const m of x.meals) { const y = D.recipes.has(m.rid) && C.onlyDates(m, d, e => e >= a && e <= b); if (y) src.push([addDays(t, C.daysTo(a, y.d)), { ...y.m, id: uid() }]); }
+    if (replace) { // zwalnia dni docelowe, a dni obok zostawia bez zmian
+      const hit = [...D.days].filter(([d]) => d >= addDays(t, -C.MORE) && d <= end), away = [];
+      const past = hit.flatMap(([d, x]) => (d < today() ? x.meals.filter(m => m.more).flatMap(m => D.recipes.get(m.rid)?.ingredients.map(i => i.pid) || []) : [])); if (past.length) settle(past);
+      for (const [d, x] of hit) { const keep = []; for (const m of x.meals) { const y = C.onlyDates(m, d, e => e < t || e > end); if (y) (y.d === d ? keep : away).push(y.d === d ? y.m : [y.d, y.m]); } if (JSON.stringify(keep) !== JSON.stringify(x.meals)) saveDay(d, keep); }
+      for (const [d, m] of away) addMeal(d, m);
+    }
+    for (const [d, m] of src) addMeal(d, m);
+    return () => { d0(); s0(); };
   };
   const modeHtml = '<div id="mode" hidden><p class="warn">W tym miejscu planu są już posiłki. Co z nimi zrobić?</p><label class="opt"><input type="radio" name="mode" value="add" checked>Zostaw je i dodaj skopiowane</label><label class="opt"><input type="radio" name="mode" value="rep">Zastąp je skopiowanymi</label></div>';
   function copyDay() {
-    const from = ui.date, d = sheet('Kopiuj dzień', `<p>${cap(dLong(from))}: ${mealsWord(dayMeals(from).length)}.</p><label>Skopiuj na dzień<input type="date" id="cd" value="${addDays(from, 1)}"></label><p id="cdn" class="hint"></p>${modeHtml}`, '<p class="err grow" style="flex-basis:100%" role="alert"></p><button data-close>Anuluj</button><button class="pri" id="cok">Kopiuj</button>');
+    const from = ui.date, d = sheet('Kopiuj dzień', `<p>${cap(dLong(from))}: ${mealsWord(dayMeals(from).length)}.</p><label>Skopiuj na dzień<input type="date" id="cd" value="${addDays(from, 1)}"></label><p id="cdn" class="hint"></p>${dayMeals(from).some(m => m.more) ? '<p class="hint">Posiłek gotowany na kilka dni skopiuje się tylko na ten jeden dzień.</p>' : ''}${modeHtml}`, '<p class="err grow" style="flex-basis:100%" role="alert"></p><button data-close>Anuluj</button><button class="pri" id="cok">Kopiuj</button>');
     const draw = () => { const t = $('#cd', d).value, ok = C.isDate(t); $('#cdn', d).textContent = ok ? cap(dLong(t)) : ''; $('#mode', d).hidden = !ok || t === from || !dayMeals(t).length; };
     draw(); $('#cd', d).oninput = draw;
     $('#cok', d).onclick = () => { const t = $('#cd', d).value; if (!C.isDate(t) || t === from) { $('.err', d).textContent = 'Wybierz inny dzień.'; return; }
-      const undo = paste([[from, t]], !$('#mode', d).hidden && $('[name=mode]:checked', d).value === 'rep'); d.close(); ui.date = t; render(); toast(`Skopiowano: ${dLong(t)}`, undo); };
+      const undo = paste(from, from, t, !$('#mode', d).hidden && $('[name=mode]:checked', d).value === 'rep'); d.close(); ui.date = t; render(); toast(`Skopiowano: ${dLong(t)}`, undo); };
   }
   function copyWeek() {
     const a = monday(ui.date), n = w => mealsIn(w, addDays(w, 6)).length, weeks = []; for (let i = -4; i <= 12; i++) if (i) weeks.push(addDays(a, i * 7));
     const d = sheet('Kopiuj tydzień', `<p>${span(a, addDays(a, 6))}: ${mealsWord(n(a))}.</p><label>Skopiuj na tydzień<select id="cw">${weeks.map(w => `<option value="${w}"${w === addDays(a, 7) ? ' selected' : ''}>${span(w, addDays(w, 6))}${n(w) ? ` (${mealsWord(n(w))})` : ''}</option>`).join('')}</select></label>${modeHtml}`, '<button data-close>Anuluj</button><button class="pri" id="cok">Kopiuj</button>');
     const draw = () => { $('#mode', d).hidden = !n($('#cw', d).value); }; draw(); $('#cw', d).onchange = draw;
-    $('#cok', d).onclick = () => { const t = $('#cw', d).value, undo = paste(range(a, addDays(a, 6)).map((x, i) => [x, addDays(t, i)]), !$('#mode', d).hidden && $('[name=mode]:checked', d).value === 'rep'); d.close(); ui.date = t; render(); toast(`Skopiowano na ${span(t, addDays(t, 6))}`, undo); };
+    $('#cok', d).onclick = () => { const t = $('#cw', d).value, undo = paste(a, addDays(a, 6), t, !$('#mode', d).hidden && $('[name=mode]:checked', d).value === 'rep'); d.close(); ui.date = t; render(); toast(`Skopiowano na ${span(t, addDays(t, 6))}`, undo); };
   }
 
   // ---- widok: zakupy ----
@@ -725,7 +751,7 @@
   };
   const edit = {
     'add-meal'(b) { const { d, c } = b.dataset; ui.date = d; pickRecipe(d, c, rid => mealSheet(d, { id: uid(), rid, cat: c, servings: D.recipes.get(rid).servings }, true)); },
-    meal(b) { const m = D.days.get(b.dataset.d)?.meals.find(x => x.id === b.dataset.id); if (m) mealSheet(b.dataset.d, m); },
+    meal(b) { const m = D.days.get(b.dataset.d)?.meals.find(x => x.id === b.dataset.id); if (m) mealSheet(b.dataset.d, m, false, true, b.dataset.on || b.dataset.d); },
     'copy-day': copyDay, 'copy-week': copyWeek, recipe: b => recipeSheet(b.dataset.id), 'new-recipe': () => recipeEditor(), product: b => productForm(b.dataset.id), 'new-product': () => productForm(null, {}),
     advice: b => adviceSheet(b.dataset.d || today()), 'adv-add'(b) { const { d, c, id } = b.dataset; mealSheet(d, { id: uid(), rid: id, cat: c, servings: D.recipes.get(id).servings }, true, true); },
     'go-stock'() { location.hash = '#lodowka'; }, 'add-stock': b => addStock(b.dataset.v), stock(b) { const s = findStock(b.dataset.id); if (s?.p) stockSheet(s.place, null, s.id); else if (s) removeStock(s.id); },

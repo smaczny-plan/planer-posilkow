@@ -33,7 +33,9 @@
     R('jogurt', 'Jogurt z jabłkiem i orzechami', ['przekaski'], 1, 'jogurt 200 g, jablka 1 szt, orzechy 15 g'),
     R('hummus', 'Pasta z ciecierzycy z marchewką', ['przekaski', 'wynos'], 4, 'ciecierzyca 400 g, oliwa 30 ml, marchew 4 szt'),
     R('koreczki', 'Pomidory z mozzarellą', ['przekaski'], 2, 'mozzarella 125 g, pomidory 200 g, oliwa 10 ml'),
-    R('koktajl', 'Koktajl bananowy', ['przekaski', 'sniadanie'], 2, 'banany 2 szt, mleko 400 ml, miod 10 g')
+    R('koktajl', 'Koktajl bananowy', ['przekaski', 'sniadanie'], 2, 'banany 2 szt, mleko 400 ml, miod 10 g'),
+    R('jablka-pieczone', 'Pieczone jabłka z miodem i orzechami', ['deser'], 4, 'jablka 4 szt, miod 40 g, orzechy 40 g'),
+    R('deser-twarogowy', 'Deser twarogowy z bananem', ['deser', 'przekaski'], 2, 'twarog 250 g, jogurt 100 g, banany 1 szt, miod 20 g')
   ];
   const make = date => ({
     products: products.map(([id, p]) => [id, { ...p, priceDate: date, sample: true, samplePrice: true }]),

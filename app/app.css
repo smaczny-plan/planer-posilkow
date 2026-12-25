@@ -7,6 +7,7 @@
 .c-obiad{--c:#dc5338;--t:light-dark(#fce4de,#4a211a);--i:light-dark(#8f2813,#ffb5a4)}
 .c-kolacja{--c:#5a66c4;--t:light-dark(#e5e8fa,#272b52);--i:light-dark(#343f95,#bcc4ff)}
 .c-przekaski{--c:#5c9e4c;--t:light-dark(#e4f2df,#213a1b);--i:light-dark(#2f6222,#aee29f)}
+.c-deser{--c:#b04fc0;--t:light-dark(#f6e2fa,#42204a);--i:light-dark(#7a258c,#efb5fa)}
 .c-wynos{--c:#1c8e98;--t:light-dark(#dbf1f2,#123a3e);--i:light-dark(#0c5a61,#8fdde4)}
 *{box-sizing:border-box;min-width:0}
 html{scroll-padding:72px 0 100px}
@@ -133,7 +134,7 @@ h1{flex:none;margin-right:12px}#status{flex:1}
 .shop{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(320px,1fr);gap:24px;align-items:start}.shop>aside{order:2;position:sticky;top:76px}
 }
 @media(min-width:1100px){
-.week{grid-template-columns:repeat(7,minmax(0,1fr));grid-template-rows:repeat(6,auto);gap:6px 8px}.week section{display:grid;grid-row:span 6;grid-template-rows:subgrid;padding:8px}
+.week{grid-template-columns:repeat(7,minmax(0,1fr));grid-template-rows:repeat(7,auto);gap:6px 8px}.week section{display:grid;grid-row:span 7;grid-template-rows:subgrid;padding:8px}
 .week section>.dh{flex-direction:column;align-items:flex-start;margin:0;gap:0}.week .dh button{font-size:16px;padding-inline:4px}.week .dh .num{padding-inline:4px;font-size:14px}.week .slot{margin:0;flex-direction:column;flex-wrap:nowrap}.week .slot header{flex:none;padding-left:8px}.week .slot header b{font-size:14px;line-height:1.15}.week .meal{padding:4px 8px 8px;font-size:15px;flex:none}
 }
 @media(prefers-reduced-motion:no-preference){.bar i{transition:width .3s}dialog[open]{animation:up .18s ease-out}@keyframes up{from{transform:translateY(24px);opacity:0}}}
@@ -172,3 +173,4 @@ dialog.typing.tall,dialog.typing:has(#rn){height:var(--free,100dvh)}
 html:not(.kb) dialog.pad>.body::after{content:"";display:block;height:45dvh}
 @media(max-height:559px){html dialog.pad>.body::after{display:none!important}dialog.typing>header{padding-block:4px}dialog.typing>footer{padding-block:6px}}
 html.kb dialog.typing>header{padding-block:4px}html.kb dialog.typing>footer{padding-block:6px}
+.chips.days{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}.chips.days[hidden]{display:none}.chips.days button{padding-inline:6px}

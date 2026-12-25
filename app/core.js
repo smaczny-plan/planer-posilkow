@@ -5,6 +5,7 @@
     { id: 'obiad', name: 'Obiad' },
     { id: 'kolacja', name: 'Kolacja' },
     { id: 'przekaski', name: 'Przekąski' },
+    { id: 'deser', name: 'Deser' },
     { id: 'wynos', name: 'Do szkoły / do pracy' }
   ];
   const DEPTS = ['Warzywa i owoce', 'Nabiał', 'Pieczywo', 'Mięso i ryby', 'Produkty suche', 'Mrożonki', 'Inne'];
@@ -84,6 +85,23 @@
     return { sum: round2(sum), missing: uniq(missing) };
   }
 
+  // ---- gotowanie na kilka dni ----
+  // Posiłek zapisuje się raz, w dniu gotowania. servings: porcje na jeden dzień, more: za ile dni zje się to samo, np. [1, 3].
+  // Składniki całego gotowania są potrzebne w dniu gotowania, koszt posiłków dzieli się na dni jedzenia.
+  const MORE = 6, times = m => 1 + (m.more?.length || 0);
+  const eatDates = (m, d) => [d, ...(m.more || []).map(n => addDays(d, n))];
+  // Co jest jedzone w dniu d: ugotowane tego dnia i wcześniej. cook to dzień gotowania.
+  function eatenOn(d, days) {
+    const out = [];
+    for (let n = 0; n <= MORE; n++) { const c = n ? addDays(d, -n) : d; for (const m of days.get(c)?.meals || []) if (!n || m.more?.includes(n)) out.push({ ...m, cook: c }); }
+    return out;
+  }
+  // Posiłek m z dnia d ograniczony do podanych dni jedzenia: { d: nowy dzień gotowania, m } albo null.
+  function onlyDates(m, d, ok) {
+    const l = eatDates(m, d).filter(ok); if (!l.length) return null;
+    const { more, ...x } = m; return { d: l[0], m: l.length > 1 ? { ...x, more: l.slice(1).map(e => span(l[0], e)) } : x };
+  }
+
   // ---- lista zakupów ----
   function buildNeeds(meals, recipes, prods) {
     const needs = new Map();
@@ -91,7 +109,7 @@
       const r = recipes.get(m.rid);
       if (!r) continue;
       for (const i of r.ingredients) {
-        const p = prods.get(i.pid), q = (i.qty * m.servings) / r.servings;
+        const p = prods.get(i.pid), q = (i.qty * m.servings * times(m)) / r.servings;
         let n = needs.get(i.pid);
         if (!n) needs.set(i.pid, n = { need: 0, odd: {}, from: new Set(), name: p ? p.name : i.name || 'Usunięty produkt' });
         n.from.add(r.name);
@@ -355,7 +373,7 @@
     days(x, id) {
       if (!x || !isDate(id) || !Array.isArray(x.meals)) return null;
       return { meals: x.meals.filter(m => m && ID.test(m.id) && ID.test(m.rid) && isCat(m.cat) && pos(m.servings))
-        .map(m => ({ id: m.id, rid: m.rid, cat: m.cat, servings: m.servings })), u: +x.u || 0 };
+        .map(m => { const more = [...new Set(Array.isArray(m.more) ? m.more : [])].filter(n => Number.isInteger(n) && n >= 1 && n <= MORE).sort((a, b) => a - b); return { id: m.id, rid: m.rid, cat: m.cat, servings: m.servings, ...(more.length && { more }) }; }), u: +x.u || 0 };
     },
     stock(x) {
       if (!x || !ID.test(x.pid) || !PLACES.some(p => p.id === x.place) || !UNITS[x.unit] || !isDate(x.day)) return null;
@@ -420,7 +438,7 @@
     return Object.keys(items).length || manual.length ? { items, manual, u } : null;
   }
 
-  const api = { PLACES, allocate, stockState, mealsLeft, splitEaten, todayUse, openPurchase, advisor, sunday, daysTo: span, merge, raw, CATS, DEPTS, UNITS, COLS, round2, parseNum, money, num, unitLabel, qty, plural, portions, dimOf, packBase, toBase, packLabel, ingCost, recipeCost, mealsCost,
+  const api = { MORE, times, eatDates, eatenOn, onlyDates, PLACES, allocate, stockState, mealsLeft, splitEaten, todayUse, openPurchase, advisor, sunday, daysTo: span, merge, raw, CATS, DEPTS, UNITS, COLS, round2, parseNum, money, num, unitLabel, qty, plural, portions, dimOf, packBase, toBase, packLabel, ingCost, recipeCost, mealsCost,
     buildNeeds, shopList, buyParts, dayKey, bare, packsFor, iso, dt, addDays, monday, addMonths, monthRange, range, isDate, clean, readBackup };
   if (typeof module !== 'undefined') module.exports = api; else root.Core = api;
 })(typeof window !== 'undefined' ? window : globalThis);

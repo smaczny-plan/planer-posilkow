@@ -234,3 +234,25 @@ t('zjedzony posiłek jest pamiętany i nie odejmuje się drugi raz', () => {
   w.stock.set('z', C.clean.stock(st({ pid: 'mleko', qty: 500, unit: 'ml', end: '2026-12-22', ate: { m0: 500 } })));
   a.deepEqual(C.mealsLeft('mleko', D0, w).map(m => m.id), ['m1']); const x = C.stockState(D0, w)[0]; a.equal(x.now, 1000); a.equal(x.free, 600); a.equal(C.raw(0), '0');
 });
+const D1 = '2026-12-22', D2 = '2026-12-23';
+const cook = (w, d, more, n = 0) => { const m = w.days.get(d).meals[n]; m.id = 'g' + d + n; if (more) m.more = more; return m; };
+t('gotowanie na kilka dni: składniki raz w dniu gotowania, koszt po równo w dniach jedzenia', () => {
+  const w = world({ r: rec([i('mleko', 500, 'ml')]) }, { [D0]: [['r', 4]] }); cook(w, D0, [1, 3]);
+  a.equal(w.see(D0).items[0].need, 1500); a.equal(w.see(D1).items.length, 0); a.equal(w.see(D0, SUN).items[0].need, 1500);
+  a.deepEqual([D0, D1, D2, D3].map(d => C.eatenOn(d, w.days).map(m => m.cook)), [[D0], [D0], [], [D0]]);
+  a.equal(C.mealsCost(C.eatenOn(D1, w.days), w.recipes, P).sum, 2);
+});
+t('gotowanie na kilka dni zużywa zapas w dniu gotowania i daje to samo co jeden duży posiłek', () => {
+  const mk = big => { const w = world({ r: rec([i('mleko', 500, 'ml')]) }, { [D0]: [['r', big ? 12 : 4]] }); if (!big) cook(w, D0, [1, 2]); return withStock(w, { s: { pid: 'mleko', qty: 1, unit: 'l' } }); };
+  const x = mk(false), y = mk(true); a.equal(C.stockState(D0, x)[0].free, 0); a.deepEqual(x.see(D0, SUN).totals, y.see(D0, SUN).totals); a.equal(x.see(D0).items[0].short, 500);
+});
+t('onlyDates: ucina i przesuwa gotowanie', () => {
+  const m = { id: 'm', rid: 'r', cat: 'obiad', servings: 2, more: [1, 2, 5] };
+  a.deepEqual(C.onlyDates(m, D0, e => e !== D1), { d: D0, m: { ...m, more: [2, 5] } });
+  a.deepEqual(C.onlyDates(m, D0, e => e > D1), { d: D2, m: { ...m, more: [3] } });
+  a.deepEqual(C.onlyDates(m, D0, e => e === D1).m, { id: 'm', rid: 'r', cat: 'obiad', servings: 2 }); a.equal(C.onlyDates(m, D0, e => e > SUN), null);
+});
+t('zapis kilku dni przechodzi przez kopię, złe wartości odpadają', () => {
+  const c = x => C.clean.days({ meals: [{ id: 'a', rid: 'r', cat: 'deser', servings: 2, more: x }] }, D0).meals[0].more;
+  a.deepEqual(c([3, 1, 1, 0, 7, 1.5, 'x']), [1, 3]); a.equal(c([]), undefined); a.equal(c('zle'), undefined); a.equal(c(undefined), undefined);
+});
