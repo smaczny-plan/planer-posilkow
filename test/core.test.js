@@ -269,7 +269,7 @@ t('data zakupu zapisuje się w zapasach i w kopii, a stare wpisy działają bez 
   for (const buy of [undefined, null, '', 'wczoraj', '2026-13-40']) a.equal('buy' in C.clean.stock({ ...s, buy }), false);
 });
 // ---- „mam w domu” na część i gotowe dania ----
-const part = (w, pid, q, x, y = x) => { for (const [d, h] of C.splitHome(one(w, pid, x, y), q, D0)) Object.assign(w.day(d)[pid] ??= { home: false, parts: [] }, { hq: h, hd: one(w, pid, x, y).dim }); };
+const part = (w, pid, q, x, y = x) => { for (const [d, h] of C.splitHome(one(w, pid, x, y), q, D0)) Object.assign(w.day(d)[pid] ??= { home: false, parts: [] }, { hq: h, hd: one(w, pid, x, y).dim, ht: T0 + 1 }); };
 t('mam w domu część: kupuje się tylko resztę, w pełnych opakowaniach', () => {
   const w = world({ r: rec([i('maka', 1.5, 'kg')]) }, { [D0]: [['r', 4]] }); a.equal(one(w, 'maka', D0).leftCost, 7); part(w, 'maka', 600, D0);
   const l = one(w, 'maka', D0); a.equal(l.homeQ, 600); a.equal(l.short, 900); a.equal(l.leftCost, 3.5); a.equal(l.bought, false); a.equal(l.partial, false); a.equal(l.home, false); a.equal(w.see(D0).totals.total, 3.5);
@@ -307,5 +307,30 @@ t('los: suma „w domu” i „do kupienia” zawsze daje potrzebę, a zapas nie
     const w = withStock(world({ r: rec([i('mleko', 100 * (1 + rnd(9)), 'ml')]) }, Object.fromEntries([D0, D1, D2, D3].filter(() => rnd(3)).map(d => [d, [['r', 1 + rnd(6)]]]))), { s: { pid: 'mleko', qty: 100 * (1 + rnd(20)), unit: 'ml', ...(rnd(2) && { exp: D1 }) } });
     const l = one(w, 'mleko', D0, SUN); if (!l) continue; if (rnd(3) === 0 && one(w, 'mleko', D0)) w.buy('mleko', D0); const o = one(w, 'mleko', D0, SUN), q = Math.min(o.open, 50 * rnd(40)); part(w, 'mleko', q, D0, SUN);
     const n = one(w, 'mleko', D0, SUN); a.ok(Math.abs(n.homeQ - q) < 1e-6 && Math.abs(n.short - (o.open - q)) < 1e-6, JSON.stringify([k, q, n.homeQ, n.short, o.open])); const z = C.stockState(D0, w)[0]; a.ok(z.shown >= 0 && z.free >= 0 && z.free <= z.shown + 1e-6);
+  }
+});
+t('mam w domu część nie rusza minionych dni i tego, co już zjedzone', () => {
+  const mk = () => { const w = withStock(world({ r: rec([i('maka', 300, 'g')]) }, { [D0]: [['r', 4]], [D3]: [['r', 4]] }), { s: { pid: 'maka', qty: 500, unit: 'g' } }); w.today = D2; return w; };
+  const put = (w, q) => { for (const [d, h] of C.splitHome(one(w, 'maka', D0, SUN), q, D2)) w.day(d).maka = { home: false, parts: [], hq: h, hd: 'm', ht: T0 + 1 }; };
+  for (const q of [0, 100, 200]) { const w = mk(), o = one(w, 'maka', D0, SUN); a.equal(o.open, 300); a.equal(o.got, 200); put(w, q); const s = C.stockState(D2, w)[0]; a.equal(s.now, 200); a.equal(s.shown, 200 - q); a.equal(one(w, 'maka', D0, SUN).short, 300 - q); }
+  const w = mk(); w.home('maka', D3); a.equal(one(w, 'maka', D0, SUN).home, true); a.equal(C.stockState(D2, w)[0].now, 200);
+});
+t('część w domu, zakup i wpisanie zakupu do lodówki: nic nie trzeba kupować drugi raz', () => {
+  for (const own of [0, 200]) { // z zapasem w spisie i bez
+    const w = withStock(world({ r: rec([i('maka', 300, 'g')]) }, { [D3]: [['r', 4]] }), own ? { s: { pid: 'maka', qty: own, unit: 'g' } } : {}), t1 = T0 + 1000, t2 = T0 + 2000, t3 = T0 + 3000;
+    w.day(D3).maka = { home: false, parts: [], hq: 200, hd: 'm', ht: t1 }; for (const [, p] of C.buyParts(one(w, 'maka', D3), t2.toString(36) + '-x', D3, D3)) w.day(D3).maka.parts.push(p); a.equal(one(w, 'maka', D3).bought, true);
+    w.stock.set('n', st({ pid: 'maka', qty: 1000, unit: 'g', at: t3, cut: t3 })); const l = one(w, 'maka', D3); a.equal(l.short, 0); a.equal(l.bought, true); a.equal(C.stockState(D0, w).find(s => s.id === 'n').free, own ? 900 : 700);
+    if (own) a.equal(C.stockState(D0, w).find(s => s.id === 's').free, 0);
+  }
+  const w = withStock(world({ r: rec([i('maka', 300, 'g')]) }, { [D3]: [['r', 4]] }), {}); w.day(D3).maka = { home: false, parts: [], hq: 200, hd: 'm', ht: T0 + 1 };
+  w.stock.set('n', st({ pid: 'maka', qty: 200, unit: 'g', at: T0 + 2 })); a.equal(one(w, 'maka', D3).short, 100); // samo wpisanie tego, co było w domu, nie ukrywa braku
+});
+t('los: zaznaczenie części w tygodniu nigdy nie zmienia tego, ile jest teraz na półce', () => {
+  let s = 11; const rnd = n => (s = (s * 16807) % 2147483647) % n;
+  for (let k = 0; k < 500; k++) {
+    const w = withStock(world({ r: rec([i('mleko', 100 * (1 + rnd(9)), 'ml')]) }, Object.fromEntries([D0, D1, D2, D3, SUN].filter(() => rnd(3)).map(d => [d, [['r', 1 + rnd(6)]]]))), { s: { pid: 'mleko', qty: 100 * (1 + rnd(20)), unit: 'ml' } }); w.today = D2;
+    const o = one(w, 'mleko', D0, SUN); if (!o) continue; const now = C.stockState(D2, w)[0].now, q = Math.min(o.open, 50 * rnd(40));
+    for (const [d, h] of C.splitHome(o, q, D2)) w.day(d).mleko = { home: false, parts: [], hq: h, hd: 'v', ht: T0 + 1 };
+    a.ok(Math.abs(C.stockState(D2, w)[0].now - now) < 1e-6, 'stan ' + k); a.ok(Math.abs(one(w, 'mleko', D0, SUN).short - (o.open - q)) < 1e-6, 'brak ' + k);
   }
 });

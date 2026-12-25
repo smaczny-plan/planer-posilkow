@@ -124,7 +124,7 @@
   const buyCost = (p, base) => round2(p.byWeight ? (p.price * base) / 1000 : p.price * packsFor(p, base));
 
   // Zakupy zapisują się przy dniach: lists['2026-12-24_2026-12-24'] = { items: {pid: {home, parts, name, dept}}, manual: [...] }.
-  // hq: ile (w jednostce podstawowej hd) masz w domu na ten dzień, resztę trzeba kupić; 0 znaczy „kupuję wszystko”. home: masz wszystko.
+  // hq: ile (w jednostce podstawowej hd) masz w domu na ten dzień, resztę trzeba kupić (ht: chwila wpisania, późniejsze wpisy w lodówce pokrywają resztę); 0 znaczy „kupuję wszystko”. home: masz wszystko.
   // part = jedno odhaczenie: b numer zakupu, have ile kupiono, alloc ile z tego jest na ten dzień, spare ile zostało z opakowania,
   // from/to okres, na który robiono zakupy. Reszta z opakowania służy w tygodniach tego okresu.
   const dayKey = d => d + '_' + d;
@@ -158,7 +158,7 @@
     for (const { x, y, pid, s } of saved) {
       if (y < lo || x > hi) continue;
       if (s.parts.length && x >= lo) { const c = cell(pid, x); c.parts.push(...s.parts); c.s = s; }
-      if (s.hq !== undefined && x >= lo && rows.get(pid)?.has(x)) Object.assign(rows.get(pid).get(x), { hq: s.hq, hd: s.hd });
+      if (s.hq !== undefined && x >= lo && rows.get(pid)?.has(x)) Object.assign(rows.get(pid).get(x), { hq: s.hq, hd: s.hd, ht: s.ht });
       if (s.home) for (const d of x === y ? [x] : range(x, y)) if (rows.get(pid)?.has(d)) rows.get(pid).get(d).home = true;
     }
     for (const pid of stockBy.keys()) if (!rows.has(pid)) rows.set(pid, new Map());
@@ -190,8 +190,11 @@
           for (const s of st) if (want > EPS && ok(s)) { const q = Math.min(s.left, want); s.left -= q; want -= q; s.uses.push({ d: c.d, q, names: [...c.n.from], ...(home && { home }) }); if (!home) { c.stk += q; c.lack -= q; } }
           return want;
         };
+        // Po wpisaniu części resztę dnia pokrywa tylko to, co trafiło do spisu później: najpierw to, co kupione, potem reszta nowych wpisów.
+        const later = s => s.at > (c.ht || 0) && usable(s, c.d), done = c.parts.reduce((n, x) => n + (cut(x, c.d) ? x.alloc : 0), 0);
+        if (c.hq !== undefined && done > EPS) take(Math.min(c.lack, done), false, later);
         if (mark > EPS) take(take(mark, true, s => usable(s, c.d)), true, s => usable({ ...s, exp: null }, c.d));
-        else if (!c.home && c.hq === undefined) take(c.lack, false, s => usable(s, c.d));
+        if (!c.home) take(c.lack, false, c.hq === undefined ? s => usable(s, c.d) : later);
         // Dzień sprzed wpisania zapasu już minął, więc nie ma po co na niego dokupować.
         if (c.lack > 0 && st.some(s => s.day > c.d)) { c.gone = c.lack; c.lack = 0; }
         if (c.lack <= EPS * Math.max(1, c.need)) c.lack = 0;
@@ -209,10 +212,12 @@
       const last = cells.findLast(c => c.n || c.s);
       const v = cells.filter(c => inView(c.d)), sum = k => v.reduce((n, c) => n + c[k], 0), odd = {};
       for (const c of v) for (const [k, q] of Object.entries(c.odd)) odd[k] = (odd[k] || 0) + q;
-      const planned = v.filter(c => c.n), it = {
+      // Minione dni, na które nic nie brakuje, są już zamknięte: „mam w domu” ich nie rusza. W minionych z brakiem można dopisać tylko brak.
+      const planned = v.filter(c => c.n), past = c => !!D.today && c.d < D.today, act = planned.filter(c => !past(c) || c.lack > 0 || c.oddLeft), it = {
         kind: 'plan', id: pid, p, dim, name: p?.name || last?.n?.name || last?.s?.name || 'Usunięty produkt', dept: p?.dept || last?.s?.dept || 'Inne',
-        need: Math.max(0, sum('need') - sum('gone')), odd, have: sum('have'), short: sum('lack'), stock: sum('stk'), places: PLACES.filter(x => st.some(s => s.place === x.id && s.uses.some(u => inView(u.d)))).map(x => x.where), before: v.some(c => c.gone > 0) && !v.some(c => c.stk > 0), inPlan: planned.length > 0, home: planned.length > 0 && planned.every(c => c.athome && !c.oddLeft) && !v.some(c => c.have > 0), someHome: planned.some(c => c.home),
-        homeQ: planned.reduce((n, c) => n + (c.home ? c.own : c.hu), 0), homeAll: planned.reduce((n, c) => n + (c.home ? c.n.need : 0), 0), open: planned.reduce((n, c) => n + c.open, 0), split: planned.some(c => c.hq !== undefined),
+        need: Math.max(0, sum('need') - sum('gone')), odd, have: sum('have'), short: sum('lack'), stock: sum('stk'), places: PLACES.filter(x => st.some(s => s.place === x.id && s.uses.some(u => inView(u.d)))).map(x => x.where), before: v.some(c => c.gone > 0) && !v.some(c => c.stk > 0), inPlan: planned.length > 0, home: planned.length > 0 && (act.length ? act : planned).every(c => c.athome && !c.oddLeft) && !v.some(c => c.have > 0), someHome: planned.some(c => c.home),
+        homeQ: planned.reduce((n, c) => n + (c.home ? c.own : c.hu), 0), homeAll: planned.reduce((n, c) => n + (c.home ? c.n.need : 0), 0), act: act.map(c => ({ d: c.d, base: past(c) ? c.stk + c.hu : 0, room: past(c) ? c.lack : c.open })), open: act.reduce((n, c) => n + (past(c) ? c.lack : c.open), 0),
+        ask: act.reduce((n, c) => n + (past(c) ? c.lack : c.n.need), 0), got: act.reduce((n, c) => n + (past(c) ? 0 : c.stk + (c.home ? c.own : c.hu)), 0), eaten: planned.reduce((n, c) => n + (past(c) ? c.stk : 0), 0), marked: act.some(c => !past(c) && (c.home || c.hq !== undefined)), split: planned.some(c => c.hq !== undefined),
         cost: null, boughtCost: 0, leftCost: 0, reason: null, cells: v
       };
       const hasOdd = Object.keys(odd).length > 0;
@@ -271,8 +276,8 @@
   function splitEaten(q, meals) { const out = {}; for (const m of meals) { const x = Math.min(q, m.q); if (x > EPS) out[m.id] = x; q -= x; } return out; }
   // Dzieli „mam w domu” (q) na dni listy, najpierw od dziś. Zwraca [dzień, ile] dla każdego dnia, który czegoś potrzebuje.
   function splitHome(it, q, today) {
-    const l = it.cells.filter(c => c.n && c.open > EPS), out = [];
-    for (const c of [...l.filter(c => c.d >= today), ...l.filter(c => c.d < today)]) { const x = Math.min(q, c.open); q -= x; out.push([c.d, x > EPS ? x : 0]); }
+    const l = it.act.filter(c => c.room > EPS), out = [];
+    for (const c of [...l.filter(c => c.d >= today), ...l.filter(c => c.d < today)]) { const x = Math.min(q, c.room); q -= x; if (c.d >= today || x > EPS) out.push([c.d, c.base + (x > EPS ? x : 0)]); }
     return out;
   }
   // Stan zapasów na dziś. now: ile jest teraz, aside: ile z tego odłożono przez „mam w domu”, shown: ile zostaje po odłożeniu, free: ile zostanie po posiłkach z planu, next: posiłki, które z tego skorzystają.
@@ -409,7 +414,7 @@
         // Zapis z poprzedniej wersji: jedno odhaczenie na cały okres.
         if (s?.bought === true && !list.length) list.push({ b: 'dawne-' + a + '-' + b, have: nn(s.have), alloc: 0, spare: nn(s.have), dim: dimOk(s.dim), odd: true, from: a, to: b });
         const part = a === b && s?.home !== true && typeof s?.hq === 'number' && isFinite(s.hq) && s.hq >= 0 && dimOk(s.hd);
-        if (ID.test(k) && (s?.home || list.length || part)) items[k] = { home: s.home === true, ...(part && { hq: s.hq, hd: s.hd }), parts: list, name: str(s.name), dept: dept(s.dept) };
+        if (ID.test(k) && (s?.home || list.length || part)) items[k] = { home: s.home === true, ...(part && { hq: s.hq, hd: s.hd, ht: nn(s.ht) }), parts: list, name: str(s.name), dept: dept(s.dept) };
       }
       return { items, manual: (Array.isArray(x.manual) ? x.manual : []).filter(m => m && ID.test(m.id) && str(m.name).trim())
         .map(m => ({ id: m.id, name: str(m.name).trim(), dept: dept(m.dept), qty: pos(m.qty) ? m.qty : 1, price: price(m.price), bought: m.bought === true, home: m.home === true })), u: +x.u || 0 };
