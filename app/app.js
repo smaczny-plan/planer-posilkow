@@ -28,10 +28,11 @@
   const emptyList = () => ({ items: {}, manual: [] });
   const getList = k => structuredClone(D.lists.get(k) || emptyList());
   const saveList = (k, l) => {
-    for (const [id, s] of Object.entries(l.items)) if (!s.home && !s.parts.length) delete l.items[id];
+    for (const [id, s] of Object.entries(l.items)) if (!s.home && !s.parts.length && s.hq === undefined) delete l.items[id];
     Object.keys(l.items).length || l.manual.length ? Store.put('lists', k, l) : Store.del('lists', k);
   };
   const shopFor = (a, b) => C.shopList(a, b, D);
+  const UNIT5 = ['g', 'kg', 'ml', 'l', 'szt'], piece = d => d === 'm' || d === 's'; // piece: da się przeliczyć wagą 1 sztuki
   const usesProduct = pid => [...D.recipes].filter(([, r]) => r.ingredients.some(i => i.pid === pid));
   const stockOf = pid => [...D.stock].filter(([, s]) => s.pid === pid);
   const usesRecipe = rid => { const out = []; for (const [d, x] of D.days) for (const m of x.meals) if (m.rid === rid) out.push(...C.eatDates(m, d)); return out.sort(); };
@@ -204,7 +205,7 @@
   const rCost = r => { const c = C.recipeCost(r, r.servings, D.products); return { ...c, one: C.recipeCost(r, 1, D.products).sum }; };
   function recipeCard([id, r], attr = 'data-a="recipe"', extra = '') {
     const c = rCost(r);
-    return `<button class="card" ${attr} data-id="${id}"><span class="t">${esc(r.name)}<small>${r.ingredients.length} ${plural(r.ingredients.length, 'składnik', 'składniki', 'składników')} na ${portions(r.servings).replace('porcja', 'porcję')}</small>${extra}${r.sample ? '<span class="tag">przykład</span>' : ''}</span><span class="p">${r.ingredients.length && !c.sum && c.missing.length ? '<span class="tag w">brak cen</span>' : r.ingredients.length ? `<span class="num">${money(c.one)}</span><small>za porcję</small>` : '<span class="tag w">bez składników</span>'}${c.sum && c.missing.length ? '<span class="tag w">niepełna</span>' : ''}</span></button>`;
+    return `<button class="card" ${attr} data-id="${id}"><span class="t">${esc(r.name)}<small>${r.ready ? esc(cap(haveText(freeStock(r.ingredients[0]?.pid, today())) || 'nie masz teraz w zapasach')) : `${r.ingredients.length} ${plural(r.ingredients.length, 'składnik', 'składniki', 'składników')} na ${portions(r.servings).replace('porcja', 'porcję')}`}</small>${extra}${r.sample ? '<span class="tag">przykład</span>' : ''}</span><span class="p">${r.ingredients.length && !c.sum && c.missing.length ? '<span class="tag w">brak cen</span>' : r.ingredients.length ? `<span class="num">${money(c.one)}</span><small>za porcję</small>` : '<span class="tag w">bez składników</span>'}${c.sum && c.missing.length ? '<span class="tag w">niepełna</span>' : ''}</span></button>`;
   }
   function recipesView() {
     return `<div class="row sp"><h2>Propozycje posiłków</h2><button class="pri" data-a="new-recipe" id="new-recipe">+ Dodaj propozycję</button></div>
@@ -217,12 +218,13 @@
   // Przykładowe propozycje, których nie ma w aplikacji.
   const noSamples = () => { const names = new Set([...D.recipes.values()].map(r => norm(r.name))); return Samples(today()).recipes.filter(([id, r]) => !D.recipes.has(id) && !names.has(norm(r.name))); };
   function recipesList() {
-    const q = norm(ui.rq.trim()), all = [...D.recipes].filter(([, r]) => norm(r.name).includes(q)).sort(byName);
+    const q = norm(ui.rq.trim()), hit = [...D.recipes].filter(([, r]) => norm(r.name).includes(q)).sort(byName), all = hit.filter(([, r]) => !r.ready), done = ui.rcat ? [] : hit.filter(([, r]) => r.ready);
     if (!D.recipes.size) return starter();
     const out = CATS.filter(c => !ui.rcat || c.id === ui.rcat).map(c => { const l = all.filter(([, r]) => r.cats.includes(c.id)); return l.length ? `<section class="group"><h3 class="cat c-${c.id}">${c.name}</h3><div class="cards">${l.map(x => recipeCard(x)).join('')}</div></section>` : ''; }).join('');
     const none = ui.rcat ? [] : all.filter(([, r]) => !r.cats.length);
     const rest = none.length ? `<section class="group"><h3>Bez kategorii</h3><div class="cards">${none.map(x => recipeCard(x)).join('')}</div></section>` : '';
-    return (out + rest || `<p class="empty">Nie ma tu takiej propozycji.</p>`) + sampleBar();
+    const fin = done.length ? `<section class="group"><h3>Gotowe dania</h3><div class="cards">${done.map(x => recipeCard(x)).join('')}</div></section>` : '';
+    return (out + rest + fin || `<p class="empty">Nie ma tu takiej propozycji.</p>`) + sampleBar();
   }
   const ingText = (i, k = 1) => { const [d, f] = C.UNITS[i.unit], q = i.qty * k; return i.unit === 'kg' || i.unit === 'l' ? num(q) + '\u00a0' + i.unit : qty(q * f, d); };
   function recipeSheet(id, servings, inMeal) {
@@ -234,7 +236,7 @@
     `<button class="del" data-x="del">Usuń</button><button data-x="dup">Powiel</button><button data-x="edit">Edytuj</button>${inMeal ? '' : '<button class="pri" data-x="plan" style="flex-basis:100%">Dodaj do planu</button>'}`);
     if (!inMeal) $('[data-x=plan]', d).onclick = () => { d.close(); planNew(id); };
     $('[data-x=del]', d).onclick = async () => { if (await removeRecipe(id)) d.close(); };
-    $('[data-x=dup]', d).onclick = () => { d.close(); recipeEditor(null, { ...structuredClone(r), name: r.name + ' (kopia)', sample: false }); };
+    $('[data-x=dup]', d).onclick = () => { d.close(); recipeEditor(null, { ...structuredClone(r), name: r.name + ' (kopia)', sample: false, ready: false }); };
     $('[data-x=edit]', d).onclick = () => { d.close(); recipeEditor(id, structuredClone(r)); };
   }
   const planNew = id => { const r = D.recipes.get(id); if (r) mealSheet(ui.date < today() ? today() : ui.date, { id: uid(), rid: id, cat: ui.rcat && r.cats.includes(ui.rcat) ? ui.rcat : r.cats[0] || 'obiad', servings: r.servings }, true, true); };
@@ -253,7 +255,7 @@
     draft = { id, r: r || { name: '', cats: ui.rcat ? [ui.rcat] : [], servings: 2, ingredients: [] } };
     const me = draft, f = me.r; f.ingredients.forEach(i => { i.q ??= raw(i.qty); });
     let start;
-    const units = i => { const p = D.products.get(i.pid); if (i.nw || (p && C.bare(p))) return Object.keys(C.UNITS); if (!p) return [i.unit]; const x = C.dimOf(p), l = x === 'v' ? ['ml', 'l'] : x === 'm' ? ['g', 'kg', 'szt'] : ['szt', 'g', 'kg']; return l.includes(i.unit) ? l : [...l, i.unit]; };
+    const units = i => { const p = D.products.get(i.pid); if (i.nw || (p && C.bare(p))) return UNIT5; if (!p) return [i.unit]; const x = C.dimOf(p), l = x === 'p' ? ['porcja'] : x === 'v' ? ['ml', 'l'] : x === 'm' ? ['g', 'kg', 'szt'] : ['szt', 'g', 'kg']; return l.includes(i.unit) ? l : [...l, i.unit]; };
     const ingRow = (i, n) => `<div class="ing" data-n="${n}"><span class="nm">${esc(D.products.get(i.pid)?.name || i.name + (i.nw ? '' : ' (usunięty)'))}</span><button type="button" class="ico rm" data-x="rm" aria-label="Usuń składnik">×</button><input id="iq-${n}" inputmode="decimal" autocomplete="off" placeholder="Ilość" aria-label="Ilość" value="${esc(i.q)}"><select id="iu-${n}" aria-label="Jednostka">${units(i).map(u => `<option value="${u}"${u === i.unit ? ' selected' : ''}>${C.unitLabel(u)}</option>`).join('')}</select>${i.nw ? `<select class="dp" id="id-${n}" aria-label="Dział sklepu: ${esc(i.name)}">${deptOpts(i.dept)}</select>` : ''}<span class="c"></span></div>`;
     const d = sheet(id ? 'Edytuj propozycję' : 'Nowa propozycja posiłku', `<label>Nazwa posiłku<input id="rn" maxlength="200" autocomplete="off" value="${esc(f.name)}"></label>
       <div><b>Kategorie</b> <span class="hint">możesz wybrać kilka</span><div class="chips" style="margin-top:6px">${CATS.map(c => `<label class="cat c-${c.id}"><input type="checkbox" id="rk-${c.id}" value="${c.id}"${f.cats.includes(c.id) ? ' checked' : ''}>${c.name}</label>`).join('')}</div></div>
@@ -305,12 +307,12 @@
         } else if (p && C.bare(p) && p.unit !== i.unit && !usesProduct(i.pid).some(([x]) => x !== id) && !stockOf(i.pid).length) Store.put('products', i.pid, { ...p, unit: i.unit });
       }
       const rid = id || uid(); if (id) settle();
-      Store.put('recipes', rid, { name: f.name.trim(), cats: f.cats, servings: s, ...(f.steps && { steps: f.steps }), ...(f.notes && { notes: f.notes }), sample: false,
+      Store.put('recipes', rid, { name: f.name.trim(), cats: f.cats, servings: s, ...(f.steps && { steps: f.steps }), ...(f.notes && { notes: f.notes }), ...(f.ready && { ready: true }), sample: false,
         ingredients: f.ingredients.map(i => ({ pid: i.pid, qty: parseNum(i.q), unit: i.unit, name: D.products.get(i.pid)?.name || i.name })) });
       d.close(); render(); if (done) done(rid); else toast('Propozycja zapisana', () => planNew(rid), 'Dodaj do planu');
     };
   }
-  const baseUnit = p => (C.bare(p) ? p.unit : { m: 'g', v: 'ml', s: 'szt' }[C.dimOf(p)]);
+  const baseUnit = p => (C.bare(p) ? p.unit : { m: 'g', v: 'ml', s: 'szt', p: 'porcja' }[C.dimOf(p)]);
   function makeProduct(i) {
     const same = [...D.products].find(([, x]) => norm(x.name) === norm(i.name)); if (same) return same[0];
     Store.put('products', i.pid, { name: i.name, dept: i.dept, byWeight: false, packSize: null, unit: i.unit, price: null, pieceWeight: null, priceDate: null, sample: false, samplePrice: false }); return i.pid;
@@ -349,13 +351,13 @@
   const nameOf = s => s.p?.name || 'Usunięty produkt';
   function stockCard(s) {
     const plan = [...new Map(s.next.flatMap(u => u.names.map(n => [n + u.d, `${n} (${dWk(u.d)} ${dShort(u.d)})`]))).values()];
-    return `<button class="card" data-a="stock" data-id="${s.id}" id="st-${s.id}"><span class="t">${esc(nameOf(s))}${s.exp ? `<br><span class="tag${isSoon(s.exp) ? ' w' : ''}">${expText(s.exp)}</span>` : ''}${s.buy && isVeg(s.p?.dept) ? `<small>${boughtOn(s.buy)}</small>` : ''}${plan.length ? `<small>W planie: ${esc(few(plan, 2))}</small>` : ''}</span><span class="p">${s.now === null ? '<span class="tag w">popraw ilość</span>' : `<span class="num">${qty(s.now, s.dim)}</span>${s.next.length ? `<small>${s.free > 0 ? `wolne ${qty(s.free, s.dim)}` : 'całość w planie'}</small>` : ''}`}</span></button>`;
+    return `<button class="card" data-a="stock" data-id="${s.id}" id="st-${s.id}"><span class="t">${esc(nameOf(s))}${s.exp ? `<br><span class="tag${isSoon(s.exp) ? ' w' : ''}">${expText(s.exp)}</span>` : ''}${s.buy && isVeg(s.p?.dept) ? `<small>${boughtOn(s.buy)}</small>` : ''}${plan.length ? `<small>W planie: ${esc(few(plan, 2))}</small>` : ''}</span><span class="p">${s.now === null ? '<span class="tag w">popraw ilość</span>' : `<span class="num">${qty(s.shown, s.dim)}</span>${s.aside ? `<small>odłożone ${qty(s.aside, s.dim)}</small>` : ''}${s.shown - s.free > 1e-6 ? `<small>${s.free > 0 ? `wolne ${qty(s.free, s.dim)}` : 'całość w planie'}</small>` : ''}`}</span></button>`;
   }
   function stockView() {
     const all = C.stockState(today(), D), live = all.filter(s => s.now !== 0), gone = all.filter(s => s.now === 0);
     return `<h2>Lodówka i zamrażarka</h2><p class="hint">Wpisz, co masz. Posiłki z planu same odejmą składniki, a lista zakupów pokaże tylko to, czego brakuje. Gdy ilość się nie zgadza, naciśnij produkt i ją popraw.</p>
       ${live.length && D.recipes.size ? '<button class="pri" data-a="advice" id="advice" style="width:100%">Co mogę z tego zrobić?</button>' : ''}<div class="places">${C.PLACES.map(p => { const l = live.filter(s => s.place === p.id);
-        return `<section class="group"><div class="row sp" style="margin-bottom:8px"><h3>${p.name}</h3><button data-a="add-stock" data-v="${p.id}" id="add-${p.id}" aria-label="Dodaj: ${p.name}">+ Dodaj</button></div>${l.length ? `<div class="cards one">${l.map(stockCard).join('')}</div>` : `<p class="panel hint">Nic tu jeszcze nie ma.</p>`}</section>`; }).join('')}</div>
+        return `<section class="group"><div class="row sp" style="margin-bottom:8px"><h3 class="grow">${p.name}</h3><button data-a="add-ready" data-v="${p.id}" id="ready-${p.id}" aria-label="Dodaj gotowe danie: ${p.name}">+ Gotowe danie</button><button data-a="add-stock" data-v="${p.id}" id="add-${p.id}" aria-label="Dodaj: ${p.name}">+ Dodaj</button></div>${l.length ? `<div class="cards one">${l.map(stockCard).join('')}</div>` : `<p class="panel hint">Nic tu jeszcze nie ma.</p>`}</section>`; }).join('')}</div>
       ${gone.length ? `<section class="group"><div class="row sp" style="margin-bottom:8px"><h3>Zużyte według planu</h3><button data-a="clear-stock" id="clear-stock">Usuń zużyte</button></div><p class="hint" style="margin-bottom:8px">Jeśli coś jeszcze zostało, naciśnij produkt i wpisz ilość.</p><div class="cards">${gone.map(s => `<button class="card" data-a="stock" data-id="${s.id}"><span class="t">${esc(nameOf(s))}</span><small>${C.PLACES.find(p => p.id === s.place).where}</small></button>`).join('')}</div></section>` : ''}`;
   }
   const snapStock = () => { const old = new Map(D.stock); return () => { for (const id of new Set([...old.keys(), ...D.stock.keys()])) if (old.get(id) !== D.stock.get(id)) old.has(id) ? Store.put('stock', id, old.get(id)) : Store.del('stock', id); }; };
@@ -380,7 +382,45 @@
     if (s.p && s.now && (s.past || s.cut || now.length)) v = await ask(`Usunąć „${s.p.name}”?`, `<p>${now.length ? `Ten produkt jest w dzisiejszym planie: ${esc([...new Set(now)].join(', '))}. ` : ''}Co się z nim stało? Od tego zależy, co pokaże lista zakupów.</p>`, [['Zostaw', 0], ['Wpis był pomyłką', 2], ...(now.length ? [['Skończył się, trzeba kupić', 1], ['Zużyty na dzisiejszy posiłek', 3, 'pri']] : [['Skończył się', 1, 'pri']])]);
     if (!v) return false;
     const undo = snapStock(); if (v === 2 || !s.p) Store.del('stock', id); else closeStock(s, s.id, v === 3);
-    render(); toast(s.next.some(u => v !== 3 || u.d > today()) ? 'Usunięto. Składnik wrócił na listę zakupów.' : 'Usunięto', undo); return true;
+    render(); toast(s.next.some(u => !u.home && (v !== 3 || u.d > today())) ? 'Usunięto. Składnik wrócił na listę zakupów.' : 'Usunięto', undo); return true;
+  }
+  // ---- gotowe dania ----
+  // Gotowe danie to propozycja z jednym składnikiem, którym jest samo danie (ready: true), więc plan, zapasy i zakupy liczą je tak samo jak resztę.
+  const readyOf = pid => [...D.recipes].find(([, r]) => r.ready && r.ingredients[0]?.pid === pid)?.[0];
+  const freeStock = (pid, date) => C.stockState(today(), D).filter(s => s.pid === pid && s.free > 0 && (!s.exp || s.exp >= date));
+  const haveText = l => l.map(s => `${s.place === 'lodowka' ? 'lodówka' : 'zamrażarka'}: ${qty(s.free, s.dim)}${s.exp ? `, ${expText(s.exp)}` : ''}`).join('; ');
+  function readySheet(place, done) {
+    const d = sheet('Gotowe danie', `<p class="hint">Na przykład ugotowane wcześniej i zamrożone. Potem wybierzesz je przy planowaniu, a porcje same zejdą ze stanu.</p><label>Nazwa dania<input id="gn" maxlength="200" autocomplete="off" placeholder="np. Gołąbki"></label>
+      <div class="two"><label>Ile porcji masz?<input id="gq" inputmode="decimal" autocomplete="off" placeholder="np. 4"></label><label>Gdzie?<select id="gp">${C.PLACES.map(p => `<option value="${p.id}"${p.id === place ? ' selected' : ''}>${p.name}</option>`).join('')}</select></label></div>
+      <label>Zużyj do <span class="hint">nieobowiązkowe</span><input type="date" id="ge"></label><label>Koszt 1 porcji (zł) <span class="hint">nieobowiązkowe</span><input id="gc" inputmode="decimal" autocomplete="off" placeholder="np. 6,50"></label><p class="hint">Jeśli koszt był już policzony przy gotowaniu, wpisz 0. Puste pole oznacza brak ceny.</p>`,
+      '<p class="err grow" style="flex-basis:100%" role="alert"></p><button data-close>Anuluj</button><button class="pri" id="gok">Zapisz</button>', { focus: '#gn', enter: true, dirty: () => ['gn', 'gq', 'ge', 'gc'].some(x => $('#' + x, d).value) });
+    $('#gok', d).onclick = () => {
+      const name = $('#gn', d).value.trim(), q = parseNum($('#gq', d).value), pr = parseNum($('#gc', d).value), e = $('#ge', d), err = (m, x) => { $('.err', d).textContent = m; $(x, d).focus(); };
+      if (!name) return err('Wpisz nazwę dania.', '#gn'); if (!(q > 0)) return err('Wpisz, ile porcji masz, na przykład 4.', '#gq');
+      if (e.validity.badInput || (e.value && !C.isDate(e.value))) return err('Data jest niepełna. Popraw ją albo wyczyść.', '#ge'); if (Number.isNaN(pr)) return err('Koszt jest nieprawidłowy. Wpisz na przykład 6,50.', '#gc');
+      const same = [...D.products].find(([, p]) => norm(p.name) === norm(name)); if (same && C.dimOf(same[1]) !== 'p') return err(`„${same[1].name}” jest już w produktach i nie liczy się w porcjach. Zmień nazwę, na przykład „${same[1].name} gotowe”.`, '#gn');
+      const pid = same ? same[0] : uid(), where = $('#gp', d).value, t = Date.now(), sid = uid(), was = D.products.get(pid), price = pr === null ? was?.price ?? null : C.round2(pr);
+      Store.put('products', pid, { ...(was || { name, dept: where === 'zamrazarka' ? 'Mrożonki' : 'Inne', byWeight: false, packSize: 1, unit: 'porcja', pieceWeight: null, sample: false }), price, samplePrice: false, priceDate: pr === null ? was?.priceDate || null : today() });
+      let rid = readyOf(pid); const made = !rid; if (made) { rid = uid(); Store.put('recipes', rid, { name, cats: ['obiad', 'kolacja'], servings: 1, ingredients: [{ pid, qty: 1, unit: 'porcja', name }], ready: true, sample: false }); }
+      Store.put('stock', sid, { pid, place: where, qty: q, unit: 'porcja', exp: e.value || null, day: today(), at: t, cut: 0, end: null });
+      d.close(); render(); if (done) done(rid); else toast(`Dodano: ${name}, ${portions(q)}`, () => { Store.del('stock', sid); if (made && !usesRecipe(rid).length) Store.del('recipes', rid); if (was) Store.put('products', pid, was); else if (!usesProduct(pid).length) Store.del('products', pid); });
+    };
+  }
+  // Coś, co już jest w spisie, użyte jako gotowe danie: trzeba tylko wiedzieć, ile to jedna porcja.
+  function portionSheet(pid, c, done) {
+    const p = D.products.get(pid), us = Object.keys(C.UNITS).filter(u => C.toBase(p, 1, u) !== null), one = baseUnit(p);
+    if (C.dimOf(p) === 'p') { const rid = uid(); Store.put('recipes', rid, { name: p.name, cats: [c], servings: 1, ingredients: [{ pid, qty: 1, unit: 'porcja', name: p.name }], ready: true, sample: false }); return done(rid); }
+    const d = sheet(p.name, `<p>Masz: ${esc(haveText(freeStock(pid, today())))}.</p><b>Ile to jedna porcja?</b><div class="two" style="margin-top:6px"><label>Ilość<input id="oq" inputmode="decimal" autocomplete="off" placeholder="np. ${one === 'szt' ? 1 : 300}"></label><label>Jednostka<select id="ou">${us.map(u => `<option value="${u}"${u === one ? ' selected' : ''}>${C.unitLabel(u)}</option>`).join('')}</select></label></div><p class="hint">Zapamiętam to na następny raz. Zmienisz to w Propozycjach.</p>`,
+      '<p class="err grow" style="flex-basis:100%" role="alert"></p><button data-close>Anuluj</button><button class="pri" id="ook">Dalej</button>', { focus: '#oq', enter: true });
+    $('#ook', d).onclick = () => { const q = parseNum($('#oq', d).value); if (!(q > 0)) { $('.err', d).textContent = 'Wpisz ilość większą od zera.'; $('#oq', d).focus(); return; }
+      const rid = uid(); Store.put('recipes', rid, { name: p.name, cats: [c], servings: 1, ingredients: [{ pid, qty: q, unit: $('#ou', d).value, name: p.name }], ready: true, sample: false }); d.close(); done(rid); };
+  }
+  function readyPicker(date, c, done) {
+    const l = [...new Set([...D.stock.values()].map(s => s.pid))].filter(pid => D.products.has(pid) && !readyOf(pid)).map(pid => [pid, D.products.get(pid), freeStock(pid, date)]).filter(x => x[2].length)
+      .sort((x, y) => x[2].every(s => s.place === 'lodowka') - y[2].every(s => s.place === 'lodowka') || x[1].name.localeCompare(y[1].name, 'pl'));
+    const d = sheet('Gotowe danie', `<button class="pri" id="gnew" style="width:100%">+ Dopisz danie, którego nie ma w spisie</button>${l.length ? `<h3 class="gh">Ze spisu lodówki i zamrażarki</h3><div class="cards one">${l.map(([pid, p, s]) => `<button class="card" data-pid="${pid}"><span class="t">${esc(p.name)}<small>${esc(haveText(s))}</small></span><span class="plus" aria-hidden="true">+</span></button>`).join('')}</div>` : ''}`, '', { cls: 'tall' });
+    $('#gnew', d).onclick = () => { d.close(); readySheet('zamrazarka', done); };
+    $('.body', d).addEventListener('click', e => { const b = e.target.closest('[data-pid]'); if (b) { d.close(); portionSheet(b.dataset.pid, c, done); } });
   }
   const addStock = place => { const p = C.PLACES.find(x => x.id === place); productPicker([], l => stockSheet(place, l), `Co masz ${p.where}?`, 'Zaznacz wszystko, co masz. Ilości wpiszesz w następnym kroku.', false); };
   // Ilości i daty. id: poprawianie jednego wpisu, bez id: nowe wpisy z listy produktów.
@@ -397,13 +437,13 @@
       i.ate = () => Math.min(i.gap(), i.meals.filter(m => i.eaten.includes(m.id)).reduce((n, m) => n + m.q, 0)); }
     const changed = () => !s || s.now === null || rows[0].q.trim() !== rows[0].first || rows[0].unit !== s.unit;
     const loose = i => C.bare(D.products.get(i.pid)) && !usesProduct(i.pid).length && !stockOf(i.pid).some(([k, x]) => !x.end && k !== id);
-    const units = i => ['g', 'kg', 'ml', 'l', 'szt'].filter(u => i.nw || loose(i) || C.toBase(D.products.get(i.pid), 1, u) !== null);
+    const units = i => (i.nw || loose(i) ? UNIT5 : Object.keys(C.UNITS).filter(u => C.toBase(D.products.get(i.pid), 1, u) !== null));
     const row = (i, n) => { const p = D.products.get(i.pid); return `<div class="ing st" data-n="${n}"><span class="nm">${esc(i.name)}</span>${s || rows.length < 2 ? '' : '<button type="button" class="ico rm" data-x="rm" aria-label="Usuń z listy">×</button>'}
       <input id="sq-${n}" data-f="q" inputmode="decimal" autocomplete="off" placeholder="Ilość" aria-label="Ilość: ${esc(i.name)}" value="${esc(i.q)}"><select data-f="unit" aria-label="Jednostka: ${esc(i.name)}">${i.unit ? '' : '<option value="" selected disabled>jednostka</option>'}${units(i).map(u => `<option value="${u}"${u === i.unit ? ' selected' : ''}>${C.unitLabel(u)}</option>`).join('')}</select>
       ${i.nw ? `<select class="dp" data-f="dept" aria-label="Dział sklepu: ${esc(i.name)}">${deptOpts(i.dept)}</select>` : ''}<label class="c" data-buy${veg(i) ? '' : ' hidden'}>Data zakupu <span class="hint">${s ? 'nieobowiązkowe' : 'zmień, jeśli kupione wcześniej'}</span><input type="date" data-f="buy" max="${today()}" value="${i.buy}"></label><label class="c">Zużyj do <span class="hint">nieobowiązkowe</span><input type="date" data-f="exp" value="${i.exp}"></label>
       ${i.gap() > 0 && i.meals.length ? `<div class="c same"><b>Dziś w planie. Zaznacz, co jest już zużyte:</b>${i.meals.map(m => `<label class="opt"><input type="checkbox" data-f="eaten" value="${m.id}"${i.eaten.includes(m.id) ? ' checked' : ''}>${esc(m.name)}, ${qty(m.q, C.dimOf(p))}</label>`).join('')}<span class="hint">Wpisz tyle, ile widzisz teraz. Reszta odejmie się sama.</span></div>` : ''}
       ${i.open ? `<div class="c same bought"${s && !changed() ? ' hidden' : ''}><b>Ten produkt jest odhaczony na liście zakupów. Czy to ta sama rzecz?</b><label class="opt"><input type="radio" name="same-${n}" data-f="same" value="1"${i.same ? ' checked' : ''}>Tak, wpisuję to, co kupiłam</label><label class="opt"><input type="radio" name="same-${n}" data-f="same" value=""${i.same ? '' : ' checked'}>Nie, mam to oprócz zakupów</label></div>` : ''}</div>`; };
-    const d = sheet(s ? 'Popraw zapas' : `${C.PLACES.find(p => p.id === place).name}: ile masz?`, `<div id="srows"></div>${s ? `<label>Miejsce<select id="spl">${C.PLACES.map(p => `<option value="${p.id}"${p.id === s.place ? ' selected' : ''}>${p.name}</option>`).join('')}</select></label><p class="hint">Gdy przekładasz do zamrażarki, zmień też datę.</p>` : ''}`,
+    const d = sheet(s ? 'Popraw zapas' : `${C.PLACES.find(p => p.id === place).name}: ile masz?`, `${s?.aside ? `<p class="hint">Wpisz wszystko, co jeszcze jest na półce. W tym ${qty(s.aside, s.dim)} jest odłożone na posiłki, bo zaznaczyłaś „Mam w domu”. Planer odejmie to sam.</p>` : ''}<div id="srows"></div>${s ? `<label>Miejsce<select id="spl">${C.PLACES.map(p => `<option value="${p.id}"${p.id === s.place ? ' selected' : ''}>${p.name}</option>`).join('')}</select></label><p class="hint">Gdy przekładasz do zamrażarki, zmień też datę.</p>` : ''}`,
       `<p class="err grow" style="flex-basis:100%" role="alert"></p>${s ? '<button class="del" id="sdel">Usuń</button>' : '<button data-close>Anuluj</button>'}<button class="pri" id="sok">Zapisz</button>`, { typing: true, dirty: () => state() !== start });
     const state = () => JSON.stringify([rows, $('#spl', d)?.value]), draw = () => { $('#srows', d).innerHTML = rows.map(row).join(''); };
     draw(); const start = state(); if (!s) $('#sq-0', d).focus();
@@ -463,11 +503,11 @@
     const read = () => ({ name: $('#pn', d).value.trim(), dept: $('#pd', d).value, byWeight: $('#pw', d).checked, size: $('#ps', d).value, unit: $('#pu', d).value, price: $('#pp', d).value, piece: $('#pc', d).value });
     const d = sheet(id ? 'Edytuj produkt' : 'Nowy produkt', `<label>Nazwa<input id="pn" maxlength="200" autocomplete="off" value="${esc(p.name)}"></label><label>Dział sklepu<select id="pd">${deptOpts(p.dept)}</select></label>
       <label class="opt"><input type="checkbox" id="pw"${p.byWeight ? ' checked' : ''}>Produkt na wagę (cena za kilogram)</label>
-      <div class="two" id="packrow"><label>Wielkość opakowania w sklepie<input id="ps" inputmode="decimal" autocomplete="off" placeholder="np. 500" value="${p.packSize && !p.byWeight ? raw(p.packSize) : ''}"></label><label>Jednostka<select id="pu">${Object.keys(C.UNITS).map(u => `<option value="${u}"${u === p.unit ? ' selected' : ''}>${C.unitLabel(u)}</option>`).join('')}</select></label></div>
+      <div class="two" id="packrow"><label>Wielkość opakowania w sklepie<input id="ps" inputmode="decimal" autocomplete="off" placeholder="np. 500" value="${p.packSize && !p.byWeight ? raw(p.packSize) : ''}"></label><label>Jednostka<select id="pu">${(p.unit === 'porcja' ? ['porcja'] : UNIT5).map(u => `<option value="${u}"${u === p.unit ? ' selected' : ''}>${C.unitLabel(u)}</option>`).join('')}</select></label></div>
       <label><span id="ppl2"></span><input id="pp" inputmode="decimal" autocomplete="off" placeholder="np. 3,50" value="${p.price === null ? '' : num2(p.price)}"></label><p class="hint">Jeśli nie znasz opakowania lub ceny, zostaw puste pola. Produkt będzie oznaczony, a sumy pokazane jako niepełne.${id && p.priceDate ? ` Ostatnia zmiana ceny: ${dNum(p.priceDate)}.` : ''}</p>
       <div id="piecerow"><label>Ile gramów waży 1 sztuka? <span class="hint">nieobowiązkowe</span><input id="pc" inputmode="decimal" autocomplete="off" placeholder="np. 150" value="${p.pieceWeight ? raw(p.pieceWeight) : ''}"></label><p class="hint">Potrzebne tylko wtedy, gdy składnik posiłku podajesz w sztukach, a sklep w gramach, albo odwrotnie.</p></div>`,
     `<p class="err grow" style="flex-basis:100%" role="alert"></p>${id ? '<button class="del" id="pdel">Usuń</button>' : '<button data-close>Anuluj</button>'}<button class="pri" id="psave">Zapisz produkt</button>`, { enter: true, dirty: () => JSON.stringify(read()) !== start, focus: id ? '' : '#pn' });
-    const sync = () => { const w = $('#pw', d).checked, u = $('#pu', d).value; $('#packrow', d).hidden = w; $('#packrow', d).style.display = w ? 'none' : ''; $('#piecerow', d).hidden = !w && (u === 'ml' || u === 'l'); $('#ppl2', d).textContent = w ? 'Cena za 1 kg (zł)' : 'Cena za opakowanie (zł)'; };
+    const sync = () => { const w = $('#pw', d).checked, u = $('#pu', d).value; $('#packrow', d).hidden = w; $('#packrow', d).style.display = w ? 'none' : ''; $('#piecerow', d).hidden = !w && ['ml', 'l', 'porcja'].includes(u); $('#ppl2', d).textContent = w ? 'Cena za 1 kg (zł)' : 'Cena za opakowanie (zł)'; };
     sync(); start = JSON.stringify(read()); $('#pw', d).onchange = $('#pu', d).onchange = sync;
     if (id) $('#pdel', d).onclick = async () => { if (await removeProduct(id)) { d.close(); done?.(id); } };
     $('#psave', d).onclick = async () => {
@@ -499,12 +539,12 @@
   // ---- posiłek w planie ----
   function pickRecipe(date, c, cb) {
     const d = sheet(`${cat(c).name}, ${dWk(date)} ${dShort(date)}`, `<input type="search" id="mq" placeholder="Szukaj posiłku" aria-label="Szukaj posiłku" autocomplete="off"><div id="ml"></div>`, `<button id="mn">+ Nowa propozycja</button>`, { cls: 'tall' });
-    const best = advise(date, r => r.cats.includes(c));
-    const draw = () => { const q = norm($('#mq', d).value.trim()), l = [...D.recipes].filter(([, r]) => r.cats.includes(c) && norm(r.name).includes(q)).sort(byName);
+    const best = advise(date, r => !r.ready && r.cats.includes(c)), fin = () => (date < today() ? [] : [...D.recipes].filter(([, r]) => r.ready && freeStock(r.ingredients[0]?.pid, date).length).sort(byName));
+    const draw = () => { const q = norm($('#mq', d).value.trim()), l = [...D.recipes].filter(([, r]) => !r.ready && r.cats.includes(c) && norm(r.name).includes(q)).sort(byName), g = fin().filter(([, r]) => norm(r.name).includes(q));
       const top = best.filter(x => D.recipes.has(x.id) && norm(x.r.name).includes(q)), rest = l.filter(([id]) => !top.some(x => x.id === id));
-      $('#ml', d).innerHTML = l.length ? `${top.length ? `<h3 class="gh">Z tego, co masz</h3><div class="cards one">${top.map(x => recipeCard([x.id, x.r], '', advLines(x))).join('')}</div>${rest.length ? '<h3 class="gh">Pozostałe</h3>' : ''}` : ''}<div class="cards one">${rest.map(x => recipeCard(x, '')).join('')}</div>` : `<p class="empty">${q ? 'Nie ma takiej propozycji w tej kategorii.' : 'Nie ma jeszcze propozycji w tej kategorii. Dodaj pierwszą przyciskiem na dole.'}</p>`; };
+      $('#ml', d).innerHTML = (date < today() ? '' : `${g.length ? `<h3 class="gh">Gotowe dania, które masz</h3><div class="cards one">${g.map(x => recipeCard(x, '')).join('')}</div>` : ''}<button id="mg" style="width:100%;margin:10px 0 4px">+ Gotowe danie z lodówki lub zamrażarki</button>`) + (l.length ? `${top.length ? `<h3 class="gh">Z tego, co masz</h3><div class="cards one">${top.map(x => recipeCard([x.id, x.r], '', advLines(x))).join('')}</div>${rest.length ? '<h3 class="gh">Pozostałe</h3>' : ''}` : ''}<div class="cards one">${rest.map(x => recipeCard(x, '')).join('')}</div>` : `<p class="empty">${q ? 'Nie ma takiej propozycji w tej kategorii.' : 'Nie ma jeszcze propozycji w tej kategorii. Dodaj pierwszą przyciskiem na dole.'}</p>`); };
     draw(); $('#mq', d).oninput = () => { draw(); $('.body', d).scrollTop = 0; };
-    $('#ml', d).onclick = e => { const b = e.target.closest('.card'); if (b) { d.close(); cb(b.dataset.id); } };
+    $('#ml', d).onclick = e => { if (e.target.closest('#mg')) return readyPicker(date, c, rid => { d.close(); cb(rid); }); const b = e.target.closest('.card'); if (b) { d.close(); cb(b.dataset.id); } };
     $('#mn', d).onclick = () => recipeEditor(null, { name: '', cats: [c], servings: 2, ingredients: [] }, rid => { d.close(); if (D.recipes.get(rid).cats.includes(c)) cb(rid); });
   }
   function mealSheet(date, m, isNew, free = !isNew, on = date) { // free: można wybrać dzień i kategorię, on: dzień, z którego otwarto posiłek
@@ -512,7 +552,7 @@
     const d = sheet(isNew ? 'Dodaj do planu' : 'Posiłek w planie', `<div class="panel"><h3 id="mrn"></h3><div class="row" style="margin-top:8px"><button id="mch">Zmień posiłek</button><button id="msee">Zobacz składniki</button></div></div>
       ${on !== date ? `<p class="hint">Z gotowania: ${dLong(date)}. Zmiany dotyczą wszystkich dni.</p>` : ''}<div id="mserv"><b>Liczba porcji na dzień</b><div style="margin-top:6px">${stepper(C.round2(m.servings))}</div></div>
       ${!free ? '' : `<div class="two"><label><span id="mdl">Dzień</span><input type="date" id="mdt" value="${date}"></label><label>Kategoria<select id="mcat">${CATS.map(c => `<option value="${c.id}"${c.id === m.cat ? ' selected' : ''}>${c.name}</option>`).join('')}</select></label></div>${isNew ? '' : '<p class="hint">Zmień dzień lub kategorię, żeby przenieść posiłek.</p>'}`}
-      <div><b>Zjesz to też w inne dni?</b><p class="hint" id="mhint">Gotujesz raz. Zaznacz dni, na które ma wystarczyć.</p><div class="chips days" id="mmore" style="margin-top:6px"></div><p class="hint" id="mbusy"></p><div class="panel" id="mleft" style="margin-top:8px" hidden><b>Skąd jedzenie na dopisane dni?</b><label class="opt"><input type="radio" name="mleft" value="1">Zostało z tego, co ugotowane</label><label class="opt"><input type="radio" name="mleft" value="0">Gotowanie jest większe, policz więcej składników</label><p class="hint" id="mleftn"></p></div></div>
+      <div><b>Zjesz to też w inne dni?</b><p class="hint" id="mhint"></p><div class="chips days" id="mmore" style="margin-top:6px"></div><p class="hint" id="mbusy"></p><div class="panel" id="mleft" style="margin-top:8px" hidden><b>Skąd jedzenie na dopisane dni?</b><label class="opt"><input type="radio" name="mleft" value="1">Zostało z tego, co ugotowane</label><label class="opt"><input type="radio" name="mleft" value="0">Gotowanie jest większe, policz więcej składników</label><p class="hint" id="mleftn"></p></div></div>
       <div class="panel" id="mcost"></div>`, `<p class="err grow" style="flex-basis:100%" role="alert"></p>${isNew ? '<button data-close>Anuluj</button>' : '<button class="del" id="mdel">Usuń z planu</button>'}<button class="pri" id="mok">${isNew ? 'Dodaj do planu' : 'Zapisz'}</button>`, { enter: true, dirty: () => state() !== start });
     const state = () => [rid, $('#serv', d).value, $('#mdt', d)?.value, $('#mcat', d)?.value, more].join('|'), start = state();
     // Dopisane dni do tego, co już ugotowane: ilość jedzenia, zakupy i lodówka zostają bez zmian, a porcje dzielą się na więcej dni.
@@ -522,9 +562,9 @@
     const draw = () => { const r = D.recipes.get(rid), can = canLeft(), lock = can && left, inp = $('#serv', d); if (typed !== null) { inp.value = typed; typed = null; } const s = perDay(); $('#mleft', d).hidden = !can;
       if (lock) { typed = inp.value; inp.value = raw(C.round2(s)); } $$('input, button', $('#mserv', d)).forEach(x => { x.disabled = lock; });
       if (can) { $$('[name=mleft]', d).forEach(x => { x.checked = (x.value === '1') === left; }); $('#mleftn', d).textContent = left ? `Na dzień wypada ${portions(C.round2(s))}. Lista zakupów i lodówka się nie zmienią.` : 'Brakujące składniki trafią na listę zakupów.' + (date < today() && D.stock.size ? ' Sprawdź potem ilości w lodówce.' : ''); }
-      $('#mrn', d).textContent = r.name; if (!(s > 0)) { $('#mcost', d).textContent = 'Podaj liczbę porcji.'; return; } const n = more.length + 1, c = C.recipeCost(r, s * n, D.products); $('#mcost', d).innerHTML = `<span class="hint">${n > 1 ? `<b style="color:var(--ink)">Całe gotowanie: ${portions(C.round2(s * n))}</b> (${n} dni po ${num(C.round2(s))})` : `Koszt posiłku, ${portions(s)}`}</span><h3 class="num">${money(c.sum)}${c.missing.length ? ' <span class="tag w">niepełny</span>' : ''}</h3>${n > 1 ? `<p class="hint">Jeden dzień: <span class="num">${money(C.recipeCost(r, s, D.products).sum)}</span>.${($('#mdt', d)?.value || date) >= today() && !lock ? ' Składniki będą na liście zakupów w dniu gotowania.' : ''}</p>` : ''}${advFor(r, s * n)}`; };
+      $('#mrn', d).textContent = r.name; $('#mhint', d).textContent = r.ready ? 'Zaznacz dni, na które ma wystarczyć. Wszystkie porcje zejdą ze stanu pierwszego dnia.' : 'Gotujesz raz. Zaznacz dni, na które ma wystarczyć.'; if (!(s > 0)) { $('#mcost', d).textContent = 'Podaj liczbę porcji.'; return; } const n = more.length + 1, c = C.recipeCost(r, s * n, D.products); $('#mcost', d).innerHTML = `<span class="hint">${n > 1 ? `<b style="color:var(--ink)">${r.ready ? 'Razem' : 'Całe gotowanie'}: ${portions(C.round2(s * n))}</b> (${n} dni po ${num(C.round2(s))})` : `Koszt posiłku, ${portions(s)}`}</span><h3 class="num">${money(c.sum)}${c.missing.length ? ' <span class="tag w">niepełny</span>' : ''}</h3>${n > 1 ? `<p class="hint">Jeden dzień: <span class="num">${money(C.recipeCost(r, s, D.products).sum)}</span>.${($('#mdt', d)?.value || date) >= today() && !lock && !r.ready ? ' Składniki będą na liście zakupów w dniu gotowania.' : ''}</p>` : ''}${advFor(r, s * n)}`; };
     const drawDays = () => {
-      if ($('#mdl', d)) $('#mdl', d).textContent = more.length ? 'Dzień gotowania' : 'Dzień';
+      if ($('#mdl', d)) $('#mdl', d).textContent = more.length ? (D.recipes.get(rid)?.ready ? 'Pierwszy dzień' : 'Dzień gotowania') : 'Dzień';
       const t = $('#mdt', d)?.value || date, k = $('#mcat', d)?.value || m.cat, ok = C.isDate(t); $('#mmore', d).hidden = !ok; if (!ok) { $('#mbusy', d).textContent = ''; return; }
       $('#mmore', d).innerHTML = Array.from({ length: C.MORE }, (_, i) => i + 1).map(n => { const e = addDays(t, n), y = more.includes(n); return `<button type="button" data-n="${n}" id="mm-${n}" aria-pressed="${y}" aria-label="${dLong(e)}">${y ? '✓ ' : ''}${dWk(e)} ${dt(e).getDate()}</button>`; }).join('');
       const busy = more.map(n => addDays(t, n)).map(e => [e, dayMeals(e).filter(x => x.id !== m.id && x.cat === k)]).filter(([, l]) => l.length);
@@ -533,10 +573,10 @@
     $('#mmore', d).onclick = e => { const b = e.target.closest('button'); if (!b) return; const n = +b.dataset.n; more = more.includes(n) ? more.filter(x => x !== n) : [...more, n].sort((x, y) => x - y); drawDays(); $('#mm-' + n, d).focus(); draw(); };
     const advs = {}, advFor = (r, s) => { // co z zapasów pójdzie na ten posiłek
       const t = $('#mdt', d)?.value || date; if (!isNew || !D.stock.size || !C.isDate(t) || t < today()) return '';
-      const x = (advs[t] ??= C.advisor(t, today(), D))(r, s); return x.used.length || x.unsure.length ? `<div style="margin-top:6px">${advLines(x, 99)}${x.unsure.map(u => `<button type="button" class="link sm" data-w="${u.pid}">Popraw produkt: ${esc(u.name)}</button>`).join('')}</div>` : ''; };
+      const x = (advs[t] ??= C.advisor(t, today(), D))(r, s); if (r.ready) { const n = x.used.reduce((m, u) => m + u.q, 0), i = r.ingredients[0], p = D.products.get(i?.pid), need = p && C.toBase(p, (i.qty * s) / r.servings, i.unit); if (need) return `<p class="ready"><b>${n >= need - 1e-6 ? `Masz w zapasach. Zejdzie ze stanu ${qty(need, C.dimOf(p))}.` : `${n > 0 ? `W zapasach masz wolne tylko ${qty(n, C.dimOf(p))}` : 'Nie masz tego w zapasach na ten dzień'}. Brakujące ${qty(need - n, C.dimOf(p))} trafi na listę zakupów.`}</b></p>`; } return x.used.length || x.unsure.length ? `<div style="margin-top:6px">${advLines(x, 99)}${x.unsure.map(u => `<button type="button" class="link sm" data-w="${u.pid}">Popraw produkt: ${esc(u.name)}</button>`).join('')}</div>` : ''; };
     $('#mcost', d).onclick = e => { const b = e.target.closest('[data-w]'); if (b) productForm(b.dataset.w, {}, () => { for (const k in advs) delete advs[k]; draw(); }); };
     draw(); drawDays(); wireStep(d, draw); $('#mleft', d).onchange = e => { left = e.target.value === '1'; draw(); }; if ($('#mdt', d)) { $('#mdt', d).oninput = () => { drawDays(); draw(); }; $('#mcat', d).onchange = drawDays; }
-    $('#mch', d).onclick = () => pickRecipe($('#mdt', d)?.value || date, $('#mcat', d)?.value || m.cat, x => { rid = x; draw(); });
+    $('#mch', d).onclick = () => pickRecipe($('#mdt', d)?.value || date, $('#mcat', d)?.value || m.cat, x => { rid = x; draw(); drawDays(); });
     $('#msee', d).onclick = () => { const s = perDay(); recipeSheet(rid, s > 0 ? C.round2(s * (more.length + 1)) : 0, true); };
     const undoAll = () => { const a = snapDays(), b = snapStock(); return () => { a(); b(); }; };
     // Gotowanie z minionego dnia: składniki są już zużyte, więc usunięcie dni nie oddaje ich do lodówki. Dopisane dni liczą się normalnie.
@@ -559,7 +599,7 @@
       const cur = D.days.get(date)?.meals || [];
       if (to === date) saveDay(date, cur.some(y => y.id === m.id) ? cur.map(y => (y.id === m.id ? x : y)) : [...cur, x]);
       else { saveDay(to, [...(D.days.get(to)?.meals || []), x]); saveDay(date, cur.filter(y => y.id !== m.id)); }
-      d.close(); if (to !== date || isNew) ui.date = ui.sdate = to; render(); toast(to !== date ? `Przeniesiono: ${dLong(to)}` : isNew ? (D.recipes.get(rid).ingredients.length ? `Dodano: ${more.length ? `${C.times(x)} dni od ${dShort(to)}` : dShort(to)}. ${D.stock.size ? 'Czego nie masz, jest' : 'Składniki są'} na liście zakupów.` : 'Dodano do planu, ale ten posiłek nie ma jeszcze składników.') : 'Zapisano', to !== date ? () => { undo(); ui.date = date; } : undo);
+      d.close(); if (to !== date || isNew) ui.date = ui.sdate = to; render(); toast(to !== date ? `Przeniesiono: ${dLong(to)}` : isNew ? (D.recipes.get(rid).ingredients.length ? `Dodano: ${more.length ? `${C.times(x)} dni od ${dShort(to)}` : dShort(to)}. ${D.recipes.get(rid).ready ? 'Porcje zejdą ze stanu same. Czego nie masz, jest' : D.stock.size ? 'Czego nie masz, jest' : 'Składniki są'} na liście zakupów.` : 'Dodano do planu, ale ten posiłek nie ma jeszcze składników.') : 'Zapisano', to !== date ? () => { undo(); ui.date = date; } : undo);
     };
   }
   const addMeal = (d, m) => saveDay(d, [...(D.days.get(d)?.meals || []), m]);
@@ -612,26 +652,28 @@
     return `${head}<div class="shop"><aside>${sum}${warnBox(t.missing)}${eatBox}</aside><div>${items.length ? `<div class="row sp"><span class="hint">Kupione: ${t.done} z ${t.count}</span><button data-a="add-manual" id="add-manual">+ Dopisz rzecz</button></div>` : ''}${items.length ? '<p class="hint">Odhaczenia są wspólne dla dnia, tygodnia i miesiąca.</p>' : ''}${items.some(i => i.p?.samplePrice) ? '<p class="hint">Część cen jest przykładowa.</p>' : ''}${groups}${none}${items.length ? '' : '<button data-a="add-manual" id="add-manual" style="width:100%;margin-top:12px">+ Dopisz rzecz spoza planu</button>'}</div></div>`;
   }
   function itemRow(i) {
-    const p = i.p, k = i.kind, id = `data-k="${k}" data-id="${i.id}"${i.key ? ` data-key="${i.key}"` : ''}`, info = [], packs = b => (p.byWeight || C.bare(p) ? qty(b, i.dim) : `${C.packsFor(p, b)}\u00a0opak. × ${C.packLabel(p)}`);
+    const p = i.p, k = i.kind, id = `data-k="${k}" data-id="${i.id}"${i.key ? ` data-key="${i.key}"` : ''}`, info = [], packs = b => (p.byWeight || C.bare(p) || i.dim === 'p' ? qty(b, i.dim) : `${C.packsFor(p, b)}\u00a0opak. × ${C.packLabel(p)}`);
     const closed = i.bought || i.home || i.inStock, note = [];
     if (k === 'manual') { info.push(`Dopisane, ilość: <b>${num(i.m.qty)}</b>`); if (i.wide) info.push(`na okres ${span(...i.wide)}`); }
     else {
       const odd = Object.entries(i.odd).map(([d, q]) => qty(q, d));
-      if (i.inPlan) info.push(`Potrzeba <b>${[i.need > 0 ? qty(i.need, i.dim) : '', ...odd].filter(Boolean).join(' + ')}</b>`);
+      if (i.inPlan) info.push(`Potrzeba <b>${[i.need + i.homeAll > 0 ? qty(i.need + i.homeAll, i.dim) : '', ...odd].filter(Boolean).join(' + ')}</b>`);
+      if (i.homeQ > 0) info.push(`Masz w domu <b>${qty(i.homeQ, i.dim)}</b>`); else if (i.split) info.push('Kupujesz całość, zapasy zostają');
       if (i.stock > 0 && !i.inStock && i.places.length) info.push(`Masz ${i.places.join(' i ')} <b>${qty(i.stock, i.dim)}</b>`);
       if (!p) note.push('Produkt usunięty. Popraw składniki posiłku.');
       else {
-        if (i.partial) info.push(i.have ? `Kupiono ${qty(i.have, i.dim)}` : `Z zakupu na inny dzień ${qty(i.need - i.short - i.stock, i.dim)}`, `<b>Dokup ${packs(i.leftBase)}</b>`); else if (p.byWeight) { if (i.need > 0) info.push('na wagę'); } else if (i.leftBase > 0 && !C.bare(p)) info.push(`Kup <b>${packs(i.leftBase)}</b>`);
-        if (i.someHome) info.push('część masz w domu');
-        if (i.oddStock) note.push(`Masz ${qty(i.oddStock, i.dim).replace(/\.$/, '')} w lodówce lub zamrażarce, ale posiłek liczy to w innej jednostce. ${C.dimOf(p) !== 'v' && !('v' in i.odd) ? 'Podaj wagę 1 sztuki.' : 'Popraw jednostkę w składnikach posiłku.'}`);
-        else if (odd.length && !C.bare(p)) note.push(C.dimOf(p) !== 'v' && !('v' in i.odd) ? 'Podaj wagę 1 sztuki, żeby policzyć opakowania.' : 'Popraw jednostkę w składnikach posiłku.');
+        if (i.partial) info.push(i.have ? `Kupiono ${qty(i.have, i.dim)}` : `Z zakupu na inny dzień ${qty(i.other, i.dim)}`, `<b>Dokup ${packs(i.leftBase)}</b>`); else if (p.byWeight) { if (i.need > 0) info.push('na wagę'); } else if (i.leftBase > 0 && !C.bare(p)) info.push(`Kup <b>${packs(i.leftBase)}</b>`);
+        if (i.someHome && !i.homeQ) info.push('część masz w domu');
+        if (i.oddStock) note.push(`Masz ${qty(i.oddStock, i.dim).replace(/\.$/, '')} w lodówce lub zamrażarce, ale posiłek liczy to w innej jednostce. ${piece(C.dimOf(p)) && !('v' in i.odd) ? 'Podaj wagę 1 sztuki.' : 'Popraw jednostkę w składnikach posiłku.'}`);
+        else if (odd.length && !C.bare(p)) note.push(piece(C.dimOf(p)) && !('v' in i.odd) ? 'Podaj wagę 1 sztuki, żeby policzyć opakowania.' : 'Popraw jednostkę w składnikach posiłku.');
       }
     }
     const sum = i.home || i.elsewhere || i.inStock ? '' : i.cost === null ? `<span class="tag w">${i.reason === 'price' ? 'brak ceny' : 'nie policzono'}</span>` : money(i.cost) + (i.reason ? ' <span class="tag w">niepełna</span>' : '');
     const box = `<label class="chk"><input type="checkbox" id="b-${i.id}" data-a="buy" ${id}${i.bought ? ' checked' : ''}${i.home || i.inStock ? ' disabled' : ''} aria-label="Kupione: ${esc(i.name)}"></label>`;
-    const home = `<button data-a="home" ${id} id="h-${i.id}" class="hm" aria-pressed="${i.home}" aria-label="Mam w domu: ${esc(i.name)}">Mam w${closed ? '\u00a0' : ' '}domu</button>`;
+    const some = k !== 'manual' && !i.home && (i.homeQ > 0 || i.split || i.someHome);
+    const home = `<button data-a="home" ${id} id="h-${i.id}" class="hm${some ? ' some' : ''}" aria-pressed="${some ? 'mixed' : i.home}" aria-label="Mam w domu: ${esc(i.name)}">Mam w${closed ? '\u00a0' : ' '}domu</button>`;
     // Kupione i „mam w domu” zajmują jeden wiersz, żeby było widać, co jeszcze zostało.
-    if (closed) return `<div class="item shut">${box}<div class="n"><span>${esc(i.name)}</span>${k === 'manual' ? `<small>ilość: ${num(i.m.qty)}</small>` : !i.inPlan ? '<small>nie ma już w planie</small>' : i.inStock ? `<small>${i.before ? 'miniony dzień' : `masz ${i.places.join(' i ')}`}</small>` : i.elsewhere ? '<small>kupione z innym dniem</small>' : i.bought && p && i.have > 0 ? `<small>${packs(i.have)}</small>` : ''}</div>${i.home ? home : i.inStock ? `<button class="link" data-a="go-stock" id="g-${i.id}" aria-label="Pokaż w lodówce i zamrażarce: ${esc(i.name)}">Pokaż</button>` : i.elsewhere ? '' : p ? `<button class="link num" data-a="price" ${id} id="p-${i.id}" aria-label="Zmień cenę: ${esc(i.name)}">${sum}</button>` : k === 'manual' ? `<button class="link num" data-a="edit-manual" ${id} id="e-${i.id}" aria-label="Zmień: ${esc(i.name)}">${sum}</button>` : `<div class="sum">${sum}</div>`}</div>`;
+    if (closed) return `<div class="item shut">${box}<div class="n"><span>${esc(i.name)}</span>${k === 'manual' ? `<small>ilość: ${num(i.m.qty)}</small>` : !i.inPlan ? '<small>nie ma już w planie</small>' : i.home && i.places.length ? '<small>odjęte z zapasów</small>' : i.inStock ? `<small>${i.before ? 'miniony dzień' : `masz ${i.places.join(' i ')}`}</small>` : i.elsewhere ? '<small>kupione z innym dniem</small>' : i.bought && p && i.have > 0 ? `<small>${packs(i.have)}</small>` : ''}</div>${i.home ? home : i.inStock && !i.before && i.open > 0 ? home : i.inStock ? `<button class="link" data-a="go-stock" id="g-${i.id}" aria-label="Pokaż w lodówce i zamrażarce: ${esc(i.name)}">Pokaż</button>` : i.elsewhere ? '' : p ? `<button class="link num" data-a="price" ${id} id="p-${i.id}" aria-label="Zmień cenę: ${esc(i.name)}">${sum}</button>` : k === 'manual' ? `<button class="link num" data-a="edit-manual" ${id} id="e-${i.id}" aria-label="Zmień: ${esc(i.name)}">${sum}</button>` : `<div class="sum">${sum}</div>`}</div>`;
     const priceB = k === 'manual' ? `<button data-a="edit-manual" ${id} id="e-${i.id}">${PEN}Zmień</button>` : p ? `<button data-a="price" ${id} id="p-${i.id}" aria-label="Zmień cenę: ${esc(i.name)}, ${priceText(p)}">${p.price === null ? 'Dodaj<br>cenę' : `<span class="num">${PEN}${money(p.price)}</span><small>za ${C.packLabel(p)}</small>`}</button>` : '';
     return `<div class="item">${box}<div class="n top"><div><span>${esc(i.name)}</span></div><div class="sum num">${sum}</div></div><small class="info">${info.join('<br>')}</small><div class="acts">${priceB}${home}</div>${note.length ? `<div class="note"><span class="tag w">${note.join(' ')}</span>${p ? ` <button class="link" data-a="product" data-id="${i.id}">Popraw produkt</button>` : ''}</div>` : ''}${i.rest ? `<div class="note hint">Z wcześniejszych tygodni mogło zostać ${qty(i.rest, i.dim).replace(/\.$/, '')}. Jeśli nadal masz, naciśnij „Mam w domu”.</div>` : ''}${i.partial ? `<div class="note"><button class="link sm" data-a="unbuy" ${id}>Cofnij wcześniejszy zakup</button></div>` : ''}</div>`;
   }
@@ -652,11 +694,51 @@
     const other = [...was].filter(d => d < a || d > b).sort();
     if (other.length) toast(`Zakup był też na: ${other.slice(0, 3).map(d => dWk(d) + ' ' + dShort(d)).join(', ')}${other.length > 3 ? ' i inne dni' : ''}. Tam też odznaczono.`, undo); else if (it.partial) toast('Cofnięto wcześniejszy zakup', undo);
   }
+  // „Mam w domu”: całość jednym naciśnięciem albo część wpisana w oknie. To, co jest w spisie lodówki i zamrażarki, schodzi ze stanu od razu.
+  const homeOff = it => { const [a, b] = period(); for (const [k, l] of [...D.lists]) { const [x, y] = k.split('_'), o = l.items[it.id]; if ((o?.home || o?.hq !== undefined) && x <= b && y >= a) editIn(it, k, s => { s.home = false; delete s.hq; delete s.hd; }); } };
+  const homeAll = it => { for (const c of it.cells) if (c.n && (c.open > 0 || c.oddLeft)) editIn(it, C.dayKey(c.d), s => { s.home = true; delete s.hq; delete s.hd; }); };
+  function homePart(it, q) {
+    homeOff(it); const now = findItem(it.id); if (!now || (!q && !now.stock)) return;
+    for (const [d, x] of C.splitHome(now, q, today())) editIn(now, C.dayKey(d), s => { s.hq = x; s.hd = now.dim; });
+  }
+  function homeDo(it, fn, msg) {
+    const undo = snapLists()(it.id), left = () => new Map(C.PLACES.map(p => [p.id, C.stockState(today(), D).filter(s => s.pid === it.id && s.place === p.id).reduce((n, s) => n + (s.shown || 0), 0)])), was = left();
+    fn(); const now = left(), diff = C.PLACES.map(p => [p, was.get(p.id) - now.get(p.id)]), txt = (l, w) => (l.length ? ` ${w} ${l.map(([p, q]) => `${p.id === 'lodowka' ? 'lodówka' : 'zamrażarka'} ${qty(Math.abs(q), it.dim)}`).join(', ')}.` : '');
+    render(); toast(msg + txt(diff.filter(([, q]) => q > 1e-6), 'Zeszło ze stanu:') + txt(diff.filter(([, q]) => q < -1e-6), 'Wróciło na stan:'), undo);
+  }
   function homeItem(id) {
-    const it = findItem(id), [a, b] = period(), undo = snapLists()(id); if (!it) return;
-    if (!it.home) { for (const c of it.cells) if (c.n && (!it.partial || c.lack > 0 || c.oddLeft)) editIn(it, C.dayKey(c.d), s => { s.home = true; }); if (it.partial) toast('Zapisano: resztę masz w domu', undo); return; }
-    for (const [k, l] of [...D.lists]) { const [x, y] = k.split('_'); if (l.items[id]?.home && x <= b && y >= a) editIn(it, k, s => { s.home = false; }); }
-    if (a !== b) toast('Odznaczono „mam w domu” na cały ten okres', undo);
+    const it = findItem(id), [a, b] = period(); if (!it) return;
+    if (it.home) return homeDo(it, () => homeOff(it), a !== b ? 'Odznaczono „mam w domu” na cały ten okres.' : 'Odznaczono „mam w domu”.');
+    if (it.inStock) return homeDo(it, () => homeAll(it), `${it.name}: masz w domu.`);
+    homeSheet(it);
+  }
+  function homeSheet(it) {
+    const p = it.p, [a, b] = period(), odd = !p || Object.keys(it.odd).length > 0, u = p && C.unitLabel(it.dim === 'p' ? 'porcje' : baseUnit({ ...p, packSize: 1 })), f = x => raw(+x.toFixed(3)), some = it.homeQ > 0 || it.split || it.someHome;
+    const st = C.stockState(today(), D).filter(s => s.pid === it.id && s.now !== null), own = st.reduce((n, s) => n + s.free + s.next.filter(x => x.d >= a && x.d <= b).reduce((m, x) => m + x.q, 0), 0);
+    const h0 = it.homeQ + it.stock, need = it.cells.filter(c => c.n).length > 1 ? 'Na ten okres potrzeba' : 'Potrzeba';
+    const d = sheet(it.name, `${odd ? '' : `<p>${need} <b>${qty(it.need + it.homeAll, it.dim)}</b>${it.need + it.homeAll - it.open > 1e-6 ? `, z tego kupione ${qty(it.need + it.homeAll - it.open, it.dim)}` : ''}.${own > 0 ? ` W spisie lodówki i zamrażarki masz <b>${qty(own, it.dim)}</b>.` : ''}</p>`}
+      <button class="big" id="hall">Mam wszystko, nic nie kupuję</button>
+      ${odd ? `<p class="hint">Tu nie da się wpisać części, bo posiłek liczy ten produkt w innej jednostce niż sklep.${p ? ' <button class="link sm" id="hfix">Popraw produkt</button>' : ''}</p>` : `<div class="panel"><b>Albo mam tylko część:</b><div class="two" style="margin-top:8px"><label>Mam w domu (${u})<input id="hh" inputmode="decimal" autocomplete="off" value="${some || it.stock > 0 ? f(h0) : ''}" placeholder="0"></label><label>Do kupienia (${u})<input id="hb" inputmode="decimal" autocomplete="off" value="${f(it.open - h0)}"></label></div><p class="hint" id="hn" role="status" style="margin-top:8px"></p></div>`}`,
+      `<p class="err grow" style="flex-basis:100%" role="alert"></p>${some ? '<button class="del" id="hoff">Nie mam w domu</button>' : '<button data-close>Anuluj</button>'}${odd ? '' : '<button class="pri" id="hok">Zapisz część</button>'}`, { enter: !odd, typing: !odd, dirty: () => !odd && h.value + '|' + buy.value !== start });
+    $('#hall', d).onclick = () => { d.close(); homeDo(it, () => homeAll(it), `${it.name}: masz w domu.`); };
+    if ($('#hoff', d)) $('#hoff', d).onclick = () => { d.close(); homeDo(it, () => homeOff(it), 'Odznaczono „mam w domu”.'); };
+    if ($('#hfix', d)) $('#hfix', d).onclick = () => { d.close(); productForm(it.id); };
+    if (odd) return;
+    const h = $('#hh', d), buy = $('#hb', d), start = h.value + '|' + buy.value, err = m => { $('.err', d).textContent = m; };
+    const note = () => {
+      const q = parseNum(h.value) ?? 0; if (!(q >= 0)) { $('#hn', d).textContent = ''; return; }
+      const left = Math.max(0, it.open - q), packed = !left ? 0 : p.byWeight || C.bare(p) ? left : C.packsFor(p, left) * C.packBase(p), drop = Math.min(q, own, it.open);
+      $('#hn', d).innerHTML = `${left > 1e-6 ? `W sklepie: <b>${p.byWeight || C.bare(p) || it.dim === 'p' ? qty(left, it.dim) : `${C.packsFor(p, left)}\u00a0opak. × ${C.packLabel(p)}`}</b>${p.price === null ? ', brak ceny' : `, ${money(C.buyCost(p, packed))}`}.` : 'Nic nie trzeba kupować.'}${drop > 1e-6 ? ` Ze stanu zejdzie ${qty(drop, it.dim)}.` : ''}`;
+    };
+    const link = (from, to) => { from.oninput = () => { err(''); const q = parseNum(from.value) ?? 0; if (q >= 0) to.value = f(Math.max(0, it.open - q)); note(); }; };
+    link(h, buy); link(buy, h); note();
+    $('#hok', d).onclick = () => {
+      const q = parseNum(h.value) ?? 0, w = parseNum(buy.value) ?? 0;
+      if (!(q >= 0)) { h.focus(); return err('Wpisz liczbę, na przykład 200.'); } if (!(w >= 0)) { buy.focus(); return err('Wpisz liczbę, na przykład 200.'); }
+      if (w > it.open + 1e-3) { buy.focus(); return err(`Do planu potrzeba najwyżej ${qty(it.open, it.dim)}. Więcej dopiszesz przyciskiem „Dopisz rzecz”.`); }
+      if (!q && !some && !it.stock) { h.focus(); return err('Wpisz, ile masz w domu.'); }
+      const all = q >= it.open - 1e-3; d.close(); homeDo(it, () => (all ? homeAll(it) : homePart(it, q)), all ? `${it.name}: masz w domu.` : q ? `Masz ${qty(q, it.dim)}, do kupienia ${qty(it.open - q, it.dim)}.` : 'Zapisano: kupujesz całość.');
+    };
   }
   function priceSheet(id) {
     if (C.bare(D.products.get(id))) return productForm(id);
@@ -769,15 +851,29 @@
     meal(b) { const m = D.days.get(b.dataset.d)?.meals.find(x => x.id === b.dataset.id); if (m) mealSheet(b.dataset.d, m, false, true, b.dataset.on || b.dataset.d); },
     'copy-day': copyDay, 'copy-week': copyWeek, recipe: b => recipeSheet(b.dataset.id), 'new-recipe': () => recipeEditor(), product: b => productForm(b.dataset.id), 'new-product': () => productForm(null, {}),
     advice: b => adviceSheet(b.dataset.d || today()), 'adv-add'(b) { const { d, c, id } = b.dataset; mealSheet(d, { id: uid(), rid: id, cat: c, servings: D.recipes.get(id).servings }, true, true); },
-    'go-stock'() { location.hash = '#lodowka'; }, 'add-stock': b => addStock(b.dataset.v), stock(b) { const s = findStock(b.dataset.id); if (s?.p) stockSheet(s.place, null, s.id); else if (s) removeStock(s.id); },
+    'go-stock'() { location.hash = '#lodowka'; }, 'add-stock': b => addStock(b.dataset.v), 'add-ready': b => readySheet(b.dataset.v), stock(b) { const s = findStock(b.dataset.id); if (s?.p) stockSheet(s.place, null, s.id); else if (s) removeStock(s.id); },
     'clear-stock'() { const undo = snapStock(), l = C.stockState(today(), D).filter(s => s.now === 0); l.forEach(s => closeStock(s)); render(); toast('Usunięto zużyte', undo); },
     'load-samples': loadSamples, 'del-samples': delSamples, data: dataSheet, range: rangeSheet, price: b => priceSheet(b.dataset.id), 'add-manual': () => manualSheet(), 'edit-manual': b => manualSheet(b.dataset.id, b.dataset.key),
     unbuy(b) { unbuyItem(b.dataset.id); render(); },
     home(b) { if (b.dataset.k === 'manual') editManual(b, m => { m.home = !m.home; m.bought = false; }); else homeItem(b.dataset.id); render(); },
     buy(b) { if (b.dataset.k === 'manual') editManual(b, m => { m.bought = b.checked; m.home = false; }); else (b.checked ? buyItem : unbuyItem)(b.dataset.id); render(); }
   };
+  // Odświeżenie: najpierw zapis zmian i pobranie nowej wersji plików, dopiero potem przeładowanie. Bez internetu strona zostaje.
+  let turning = false;
+  async function refresh(b) {
+    if (turning) return; turning = true; b.classList.add('spin'); b.setAttribute('aria-busy', 'true');
+    const stop = m => { turning = false; b.classList.remove('spin'); b.removeAttribute('aria-busy'); toast(m); };
+    for (let i = 0; !Store.idle() && i < 40; i++) await new Promise(r => setTimeout(r, 200));
+    if (!Store.idle()) return stop('Ostatnie zmiany jeszcze się nie zapisały. Sprawdź internet i spróbuj ponownie.');
+    if (location.protocol !== 'file:') try {
+      const got = await Promise.all(['', 'app.css', 'core.js', 'samples.js', 'store.js', 'app.js'].map(f => fetch(f || location.pathname, { cache: 'reload', signal: AbortSignal.timeout(10000) }))); if (got.some(r => !r.ok)) throw 0;
+    } catch { return stop('Nie udało się odświeżyć. Sprawdź internet i spróbuj ponownie.'); }
+    if (!Store.idle() || $('dialog')) return stop('Odświeżanie przerwane, bo trwa edycja. Naciśnij jeszcze raz.');
+    try { sessionStorage.setItem('planer-odswiezony', '1'); } catch {} location.reload();
+  }
   document.addEventListener('click', e => {
     const b = e.target.closest('[data-a]'); if (!b) return;
+    if (b.dataset.a === 'refresh') { refresh(b); return; }
     if (act[b.dataset.a]) { act[b.dataset.a](b); render(); return; }
     if (!Store.ready) { e.preventDefault(); toast('Poczekaj chwilę, dane jeszcze się wczytują.'); return; }
     edit[b.dataset.a]?.(b);
@@ -793,7 +889,7 @@
     $('#status').textContent = { ok: 'Zapisano', saving: 'Zapisuję…', retry: 'Czekam na internet', fail: 'Nie zapisano' }[s];
     if (s === 'fail') { banner('Ostatnie zmiany nie zapisały się. Nie zamykaj strony i zrób kopię danych. '); const b = document.createElement('button'); b.textContent = 'Spróbuj ponownie'; b.onclick = () => { banner(null); Store.retry(); }; $('#banner').append(b); }
   };
-  Store.onchange = () => { if (Store.ready || C.COLS.some(c => D[c].size)) { loaded = true; render(); } };
+  Store.onchange = () => { if (Store.ready || C.COLS.some(c => D[c].size)) { loaded = true; render(); } if (Store.ready) try { if (sessionStorage.getItem('planer-odswiezony')) { sessionStorage.removeItem('planer-odswiezony'); toast('Strona odświeżona'); } } catch {} };
   ui.tab = tabOf();
   // Po wgraniu nowej wersji strony przywróć widok i niedokończoną propozycję.
   const hot = window.claude?.hot;

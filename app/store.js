@@ -9,7 +9,7 @@
   const KEY = 'planer-posilkow', PKEY = KEY + '-czeka', MYKEY = PKEY + '-' + Math.random().toString(36).slice(2, 10); // każda karta ma własną kolejkę
   const FATAL = ['invalid_argument', 'quota_exceeded', 'revoked', 'not_granted', 'capability_disabled', 'capability_removed', 'transform_error'];
   let db = null, tries = 0, timer = 0, localFail = false;
-  const Store = window.Store = { data, ready: false, onchange() {}, onstatus() {}, put, del, start,
+  const Store = window.Store = { data, ready: false, onchange() {}, onstatus() {}, put, del, start, idle: () => !pending.size && !busy.size && !localFail,
     retry() { for (const op of pending.values()) op.bad = false; clearTimeout(timer); timer = tries = 0; pump(); } };
   const ls = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } },
     del(k) { try { localStorage.removeItem(k); } catch {} }, keys(p) { try { return Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)).filter(k => k.startsWith(p)); } catch { return []; } } };

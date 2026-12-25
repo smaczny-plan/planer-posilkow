@@ -268,3 +268,44 @@ t('data zakupu zapisuje się w zapasach i w kopii, a stare wpisy działają bez 
   const s = st({ pid: 'x', qty: 1, unit: 'kg' }); a.equal(C.clean.stock({ ...s, buy: D0 }).buy, D0);
   for (const buy of [undefined, null, '', 'wczoraj', '2026-13-40']) a.equal('buy' in C.clean.stock({ ...s, buy }), false);
 });
+// ---- „mam w domu” na część i gotowe dania ----
+const part = (w, pid, q, x, y = x) => { for (const [d, h] of C.splitHome(one(w, pid, x, y), q, D0)) Object.assign(w.day(d)[pid] ??= { home: false, parts: [] }, { hq: h, hd: one(w, pid, x, y).dim }); };
+t('mam w domu część: kupuje się tylko resztę, w pełnych opakowaniach', () => {
+  const w = world({ r: rec([i('maka', 1.5, 'kg')]) }, { [D0]: [['r', 4]] }); a.equal(one(w, 'maka', D0).leftCost, 7); part(w, 'maka', 600, D0);
+  const l = one(w, 'maka', D0); a.equal(l.homeQ, 600); a.equal(l.short, 900); a.equal(l.leftCost, 3.5); a.equal(l.bought, false); a.equal(l.partial, false); a.equal(l.home, false); a.equal(w.see(D0).totals.total, 3.5);
+  w.buy('maka', D0); const b = one(w, 'maka', D0); a.equal(b.bought, true); a.equal(b.have, 1000); a.equal(w.see(D0).totals.left, 0); a.equal(w.see(D0, SUN).totals.total, 3.5);
+});
+t('mam w domu część w tygodniu dzieli się na dni i zgadza w każdym widoku', () => {
+  const w = world({ r: rec([i('maka', 1, 'kg')]) }, { [D0]: [['r', 4]], [D3]: [['r', 4]] }); part(w, 'maka', 1200, D0, SUN);
+  a.equal(one(w, 'maka', D0, SUN).short, 800); a.equal(one(w, 'maka', D0).home, true); a.equal(one(w, 'maka', D3).short, 800); a.equal(w.see(D0, SUN).totals.total, 3.5);
+});
+t('mam w domu schodzi ze stanu od razu: część, całość i to, co po terminie', () => {
+  const mk = () => withStock(world({ r: rec([i('mleko', 600, 'ml')]) }, { [D3]: [['r', 4]] }), { s: { pid: 'mleko', qty: 1, unit: 'l' } }), see = w => { const s = C.stockState(D0, w)[0]; return [s.now, s.shown, s.aside, s.free]; };
+  let w = mk(); a.deepEqual(see(w), [1000, 1000, 0, 400]); part(w, 'mleko', 200, D3); a.deepEqual(see(w), [1000, 800, 200, 800]); a.equal(one(w, 'mleko', D3).short, 400); // reszta zapasu zostaje
+  w = mk(); w.home('mleko', D3); a.deepEqual(see(w), [1000, 400, 600, 400]); a.equal(C.stockState(SUN, w)[0].now, 400);
+  w = mk(); w.stock.get('s').exp = D0; a.equal(one(w, 'mleko', D3).short, 600); w.home('mleko', D3); a.deepEqual(see(w), [1000, 400, 600, 400]);
+  w = mk(); part(w, 'mleko', 0, D3); a.equal(one(w, 'mleko', D3).short, 600); a.deepEqual(see(w), [1000, 1000, 0, 1000]);
+});
+t('mam w domu część: mniejszy posiłek nie zostawia reszty, większy dokupuje różnicę', () => {
+  const w = world({ r: rec([i('maka', 1, 'kg')]) }, { [D0]: [['r', 4]] }); part(w, 'maka', 700, D0);
+  w.plan({ [D0]: [['r', 2]] }); let l = one(w, 'maka', D0); a.equal(l.home, true); a.equal(l.short, 0); a.equal(w.see(D0).totals.total, 0);
+  w.plan({ [D0]: [['r', 8]] }); l = one(w, 'maka', D0); a.equal(l.homeQ, 700); a.equal(l.short, 1300);
+});
+t('mam w domu część przechodzi przez zapis, złe wartości odpadają', () => {
+  const k = C.dayKey(D0), c = o => C.clean.lists({ items: { maka: { home: false, parts: [], name: 'M', dept: 'Inne', ...o } }, manual: [] }, k).items.maka;
+  a.equal(c({ hq: 300, hd: 'm' }).hq, 300); a.equal(c({ hq: 0, hd: 'm' }).hq, 0); for (const o of [{}, { hq: -1, hd: 'm' }, { hq: 'x', hd: 'm' }, { hq: 5, hd: 'q' }]) a.equal(c(o), undefined); a.equal('hq' in c({ home: true, hq: 5, hd: 'm' }), false);
+});
+t('gotowe danie: porcje schodzą z zamrażarki po dniu posiłku, brak trafia na listę', () => {
+  const p = new Map([['gol', C.clean.products({ name: 'Gołąbki', dept: 'Mrożonki', packSize: 1, unit: 'porcja', price: 0 })]]), r = C.clean.recipes({ name: 'Gołąbki', cats: ['obiad'], servings: 1, ingredients: [{ pid: 'gol', qty: 1, unit: 'porcja', name: 'Gołąbki' }], ready: true });
+  a.equal(r.ready, true); const w = withStock(world({ r }, { [D1]: [['r', 2]] }, p), { s: { pid: 'gol', place: 'zamrazarka', qty: 5, unit: 'porcja' } });
+  a.equal(C.stockState(D0, w)[0].free, 3); a.equal(C.stockState(D1, w)[0].now, 5); a.equal(C.stockState(D2, w)[0].now, 3); a.equal(one(w, 'gol', D1).inStock, true); a.equal(w.see(D1).totals.missing.length, 0);
+  w.plan({ [D1]: [['r', 6]] }); a.equal(one(w, 'gol', D1).short, 1); a.equal(C.qty(2, 'p'), '2\u00a0porcje'); a.equal(C.recipeCost(r, 2, p).sum, 0); a.equal(C.recipeCost(r, 2, p).missing.length, 0);
+});
+t('los: suma „w domu” i „do kupienia” zawsze daje potrzebę, a zapas nie schodzi poniżej zera', () => {
+  let s = 7; const rnd = n => (s = (s * 16807) % 2147483647) % n;
+  for (let k = 0; k < 300; k++) {
+    const w = withStock(world({ r: rec([i('mleko', 100 * (1 + rnd(9)), 'ml')]) }, Object.fromEntries([D0, D1, D2, D3].filter(() => rnd(3)).map(d => [d, [['r', 1 + rnd(6)]]]))), { s: { pid: 'mleko', qty: 100 * (1 + rnd(20)), unit: 'ml', ...(rnd(2) && { exp: D1 }) } });
+    const l = one(w, 'mleko', D0, SUN); if (!l) continue; if (rnd(3) === 0 && one(w, 'mleko', D0)) w.buy('mleko', D0); const o = one(w, 'mleko', D0, SUN), q = Math.min(o.open, 50 * rnd(40)); part(w, 'mleko', q, D0, SUN);
+    const n = one(w, 'mleko', D0, SUN); a.ok(Math.abs(n.homeQ - q) < 1e-6 && Math.abs(n.short - (o.open - q)) < 1e-6, JSON.stringify([k, q, n.homeQ, n.short, o.open])); const z = C.stockState(D0, w)[0]; a.ok(z.shown >= 0 && z.free >= 0 && z.free <= z.shown + 1e-6);
+  }
+});
