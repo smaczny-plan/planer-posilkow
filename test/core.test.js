@@ -264,3 +264,7 @@ t('to samo gotowanie podzielone na więcej dni nie zmienia zakupów ani zapasów
     a.deepEqual(w.see(D0, SUN).totals, x); a.ok(Math.abs(C.stockState(D0, w)[0].free - y) < 1e-6); a.equal(w.see(D0, SUN).items.filter(q => !q.bought).length, 0);
   }
 });
+t('data zakupu zapisuje się w zapasach i w kopii, a stare wpisy działają bez niej', () => {
+  const s = st({ pid: 'x', qty: 1, unit: 'kg' }); a.equal(C.clean.stock({ ...s, buy: D0 }).buy, D0);
+  for (const buy of [undefined, null, '', 'wczoraj', '2026-13-40']) a.equal('buy' in C.clean.stock({ ...s, buy }), false);
+});

@@ -128,7 +128,7 @@
   const dayKey = d => d + '_' + d;
   const span = (a, b) => Math.round((dt(b) - dt(a)) / 864e5);
   const sunday = d => addDays(monday(d), 6);
-  // Zapasy: stock[id] = { pid, place, qty, unit, exp, day, at, cut, end }. qty to stan z dnia `day`; posiłki z planu od tego dnia same go zmniejszają.
+  // Zapasy: stock[id] = { pid, place, qty, unit, exp, buy?, day, at, cut, end }. buy: data zakupu warzyw i owoców. qty to stan z dnia `day`; posiłki z planu od tego dnia same go zmniejszają.
   // end: wpis zamknięty (skończył się albo poprawiono ilość), zostaje tylko po to, żeby minione dni na liście zakupów się nie zmieniły.
   // ate: we wpisie zamkniętym, ile z niego poszło na które dzisiejsze posiłki, już zjedzone: { numer posiłku: ilość }.
   // cut: zakupy odhaczone przed tą chwilą są już w tym wpisie, więc nie liczą się drugi raz.
@@ -380,7 +380,7 @@
       const end = isDate(x.end) ? x.end : null, t = v => (pos(v) ? v : 0);
       if (!pos(x.qty) && x.qty !== 0) return null;
       const ate = Object.fromEntries(Object.entries((end && x.ate) || {}).filter(([k, v]) => ID.test(k) && pos(v)));
-      return { pid: x.pid, place: x.place, qty: x.qty, unit: x.unit, exp: isDate(x.exp) ? x.exp : null, day: x.day, at: t(x.at), cut: t(x.cut), end, ...(Object.keys(ate).length && { ate }), u: +x.u || 0 };
+      return { pid: x.pid, place: x.place, qty: x.qty, unit: x.unit, exp: isDate(x.exp) ? x.exp : null, ...(isDate(x.buy) && { buy: x.buy }), day: x.day, at: t(x.at), cut: t(x.cut), end, ...(Object.keys(ate).length && { ate }), u: +x.u || 0 };
     },
     lists(x, id) {
       const [a, b] = String(id).split('_');
